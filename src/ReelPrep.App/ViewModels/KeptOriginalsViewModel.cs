@@ -36,6 +36,13 @@ public sealed partial class KeptOriginalsViewModel : ObservableObject
 
     public string TotalText => Rows.Count == 0 ? "No kept originals." : $"{Format.Plural(Rows.Count, "original")} · {Format.Size(Rows.Sum(r => r.Kept.Size))}";
     public bool HasRows => Rows.Count > 0;
+
+    /// <summary>The "Tick all" box: ticked, clear, or in between (null) when only some are.</summary>
+    public bool? AllChecked
+    {
+        get { int n = Rows.Count(r => r.IsChecked); return n == 0 ? false : n == Rows.Count ? true : null; }
+        set { foreach (var r in Rows) r.IsChecked = value == true; }
+    }
     public string RetentionText => $"Kept originals are deleted automatically after {KeepDays} days.";
 
     private void Load()
@@ -45,12 +52,18 @@ public sealed partial class KeptOriginalsViewModel : ObservableObject
         {
             try
             {
-                foreach (var k in Originals.List(root)) Rows.Add(new KeptRow(k));
+                foreach (var k in Originals.List(root))
+                {
+                    var row = new KeptRow(k);
+                    row.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(KeptRow.IsChecked)) OnPropertyChanged(nameof(AllChecked)); };
+                    Rows.Add(row);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Message = $"Couldn't read {root}: {ex.Message}"; }
         }
         OnPropertyChanged(nameof(TotalText));
         OnPropertyChanged(nameof(HasRows));
+        OnPropertyChanged(nameof(AllChecked));
     }
 
     [RelayCommand]

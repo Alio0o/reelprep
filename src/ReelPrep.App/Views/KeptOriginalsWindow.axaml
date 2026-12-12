@@ -13,6 +13,7 @@
             <Run Text="The files that were replaced, kept in .reelprep\originals next to your videos (Plex doesn't see them)." />
             <Run Text="{Binding RetentionText}" />
         </TextBlock>
+        <CheckBox DockPanel.Dock="Top" Content="Tick all" IsChecked="{Binding AllChecked}" IsEnabled="{Binding HasRows}" Margin="13,0,0,6" />
         <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding TotalText}" FontWeight="SemiBold" />

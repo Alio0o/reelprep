@@ -229,6 +229,27 @@ public sealed class TaskTests(MediaFixture media)
         finally { ProbeCache.Enabled = true; }
     }
 
+    /// <summary>The app showed "Writing 0%" for whole files on the NAS.</summary>
+    [Fact]
+    public async Task Rewrites_report_progress_while_writing()
+    {
+        if (NoTools()) return;
+        var root = media.Copy();
+        foreach (var (task, options, name) in new (IMediaTask, object, string)[]
+                 {
+                     (_audio, new AudioOptions(), "Surround Mix (2017).mkv"),
+                     (_cleaner, new CleanerOptions(), "Multi Language (2020).mkv"),
+                 })
+        {
+            var plan = Plan(await Analyze(root, task, options), name);
+            var seen = new List<double>();
+            var runner = new Runner(task, options, media.Tools, root, new RunSettings { ReadThrough = ReadThroughMode.Off }, null);
+            runner.Progress += (_, stage, pct) => { if (stage == "Writing") lock (seen) seen.Add(pct); };
+            Assert.True((await runner.RunFileAsync(plan, CancellationToken.None)).Ok);
+            Assert.True(seen.Any(p => p > 0 && p < 100), $"{task.Name}: writing progress seen: {string.Join(", ", seen.Distinct())}");
+        }
+    }
+
     [Fact]
     public async Task A_failing_tool_leaves_the_original_alone()
     {

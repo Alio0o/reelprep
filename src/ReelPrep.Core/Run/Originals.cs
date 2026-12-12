@@ -105,6 +105,7 @@ public static class Originals
         var holding = Path.Join(Path.GetDirectoryName(target)!, "." + Path.GetFileName(target) + ".reelprep-restoring");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         if (File.Exists(holding)) throw new IOException($"{holding} is left over from an earlier restore that was cut short. Check it before trying again.");
+        bool hidden = File.GetAttributes(k.FullPath).HasFlag(FileAttributes.Hidden);
         File.Move(k.FullPath, holding);
         try
         {
@@ -116,6 +117,7 @@ public static class Originals
             throw;
         }
         File.Move(holding, target);
+        Paths.SetHidden(target, hidden);
         return target;
     }
 

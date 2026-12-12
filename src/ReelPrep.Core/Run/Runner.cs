@@ -190,12 +190,14 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
         report?.Command(rel, ProcessRunner.Show(exe, step.Args));
         double length = duration ?? plan.Info?.DurationSeconds ?? 0;
         Progress?.Invoke(plan, stage, 0);
+        // Writing a file: its expected size is the fallback measure. A read-through writes nothing.
+        var ffmpeg = new FfmpegProgressReader(length, duration == null ? plan.EstimatedSize : 0);
         var r = await ProcessRunner.RunAsync(exe, step.Args, line =>
         {
             var pct = step.Progress switch
             {
                 ProgressKind.Mkvmerge => MkvmergeProgress(line),
-                ProgressKind.Ffmpeg => FfmpegProgress(line, length),
+                ProgressKind.Ffmpeg => ffmpeg.Read(line),
                 _ => null,
             };
             if (pct != null) Progress?.Invoke(plan, stage, pct.Value);
@@ -212,12 +214,28 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
         return m.Success ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 
-    internal static double? FfmpegProgress(string line, double duration)
+    /// <summary>
+    /// Follows ffmpeg's -progress lines. The position (out_time_us) is the measure when ffmpeg knows it; with
+    /// subtitle tracks and fonts in the file it often says "N/A" for the whole run, so the bytes written so far
+    /// (total_size) against the size expected are used instead.
+    /// </summary>
+    internal sealed class FfmpegProgressReader(double duration, long expectedBytes)
     {
-        if (duration <= 0) return null;
-        if (!line.StartsWith("out_time_us=", StringComparison.Ordinal) && !line.StartsWith("out_time_ms=", StringComparison.Ordinal)) return null;
-        if (!long.TryParse(line.AsSpan(line.IndexOf('=') + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var us)) return null;
-        return Math.Clamp(us / 1e6 / duration * 100, 0, 100);
+        private bool _timeKnown;
+
+        public double? Read(string line)
+        {
+            if (line.StartsWith("out_time_us=", StringComparison.Ordinal))
+            {
+                if (duration <= 0 || !long.TryParse(line.AsSpan(12), NumberStyles.Integer, CultureInfo.InvariantCulture, out var us) || us <= 0) return null;
+                _timeKnown = true;
+                return Math.Clamp(us / 1e6 / duration * 100, 0, 100);
+            }
+            if (!_timeKnown && expectedBytes > 0 && line.StartsWith("total_size=", StringComparison.Ordinal)
+                && long.TryParse(line.AsSpan(11), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bytes) && bytes > 0)
+                return Math.Clamp(100.0 * bytes / expectedBytes, 0, 99); // the estimate can be low: 100 only when it's done
+            return null;
+        }
     }
 
     private static string FilterProgress(string output) =>

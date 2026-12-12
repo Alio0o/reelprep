@@ -46,6 +46,32 @@ public sealed class SafeReplaceTests : IDisposable
         File.SetAttributes(kept!, FileAttributes.Normal);
     }
 
+    /// <summary>On a Samba NAS the ".name" partial is created hidden and the mark survives the rename.</summary>
+    [Fact]
+    public void Swapped_and_restored_files_are_not_left_hidden()
+    {
+        var original = Make(@"Shows\E01.mkv", "old");
+        var temp = SafeReplace.TempPath(original);
+        File.WriteAllText(temp, "new");
+        File.SetAttributes(temp, FileAttributes.Hidden); // what the NAS does
+        var now = new DateTime(2026, 12, 12);
+        SafeReplace.Swap(_root, original, temp, original, keepOriginal: true, now);
+        Assert.False(File.GetAttributes(original).HasFlag(FileAttributes.Hidden));
+
+        // Restoring goes through a ".name" hold file too.
+        var kept = Originals.List(_root).Single();
+        File.SetAttributes(kept.FullPath, FileAttributes.Normal);
+        Originals.Restore(kept, now);
+        Assert.Equal("old", File.ReadAllText(original));
+        Assert.False(File.GetAttributes(original).HasFlag(FileAttributes.Hidden));
+
+        // A file that was hidden to begin with stays hidden.
+        File.SetAttributes(original, FileAttributes.Hidden);
+        File.WriteAllText(temp, "newer");
+        SafeReplace.Swap(_root, original, temp, original, keepOriginal: false, now);
+        Assert.True(File.GetAttributes(original).HasFlag(FileAttributes.Hidden));
+    }
+
     [Fact]
     public void Swap_without_keeping_deletes_the_original()
     {
@@ -144,6 +170,24 @@ public sealed class SafeReplaceTests : IDisposable
     [InlineData(@"D:\m\Two  Spaces.mkv", "Two Spaces")]
     public void Titles_come_from_the_file_name(string path, string title) =>
         Assert.Equal(title, Core.Tasks.TaskHelpers.CleanTitle(path));
+
+    [Fact]
+    public void Ffmpeg_progress_falls_back_to_bytes_written_when_the_position_is_unknown()
+    {
+        // As seen on a real episode with ASS subtitles and fonts: out_time stays N/A for the whole run.
+        var noTime = new Core.Run.Runner.FfmpegProgressReader(duration: 1400, expectedBytes: 400_000_000);
+        Assert.Null(noTime.Read("out_time_us=N/A"));
+        Assert.Equal(25, noTime.Read("total_size=100000000")!.Value, 3);
+        Assert.Equal(99, noTime.Read("total_size=500000000")!.Value, 3); // estimate too low: never 100 before the end
+
+        // When the position is known it wins, and sizes are ignored from then on.
+        var timed = new Core.Run.Runner.FfmpegProgressReader(duration: 100, expectedBytes: 400_000_000);
+        Assert.Equal(50, timed.Read("out_time_us=50000000")!.Value, 3);
+        Assert.Null(timed.Read("total_size=1000"));
+
+        // A read-through writes nothing, so it has no size to go by.
+        Assert.Null(new Core.Run.Runner.FfmpegProgressReader(100, 0).Read("total_size=1000"));
+    }
 
     [Fact]
     public void Kept_twice_on_one_day_both_go_back_under_their_own_name()

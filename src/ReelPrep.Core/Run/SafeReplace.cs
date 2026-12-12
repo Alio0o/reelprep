@@ -27,6 +27,7 @@ public static class SafeReplace
         var info = new FileInfo(original);
         var created = info.CreationTimeUtc;
         var modified = info.LastWriteTimeUtc;
+        bool hidden = info.Attributes.HasFlag(FileAttributes.Hidden);
         bool readOnly = Paths.ClearReadOnly(original);
 
         var aside = keepOriginal
@@ -50,6 +51,7 @@ public static class SafeReplace
             if (readOnly) Paths.SetReadOnly(original);
             throw;
         }
+        Paths.SetHidden(final, hidden); // before the times: they must be the last change
         if (preserveTimes) Paths.SetTimes(final, modified, created);
         if (readOnly)
         {
@@ -128,6 +130,7 @@ public static class SafeReplace
         {
             // Original moved aside, new file already checked but not yet renamed: finish the swap.
             File.Move(e.Temp, e.Final);
+            Paths.SetHidden(e.Final, File.GetAttributes(e.Aside).HasFlag(FileAttributes.Hidden));
             if (!e.Keep) { Paths.ClearReadOnly(e.Aside); File.Delete(e.Aside); }
             return $"Finished the interrupted replacement of {name}.";
         }

@@ -111,6 +111,17 @@ public static class Paths
         }
     }
 
+    /// <summary>
+    /// Shows or hides a file. Our working files are named ".name…", which a Samba share (most NAS boxes) marks
+    /// hidden, and the mark stays after the rename into the library: without this the new file is hidden in Explorer.
+    /// </summary>
+    public static void SetHidden(string path, bool hidden)
+    {
+        var attrs = File.GetAttributes(path);
+        if (attrs.HasFlag(FileAttributes.Hidden) == hidden) return;
+        File.SetAttributes(path, hidden ? attrs | FileAttributes.Hidden : attrs & ~FileAttributes.Hidden);
+    }
+
     /// <summary>Clears read-only so the file can be renamed or deleted. Returns whether it was set.</summary>
     public static bool ClearReadOnly(string path)
     {
