@@ -1,0 +1,401 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ReelPrep.Core.Media;
+using ReelPrep.Core.Run;
+using ReelPrep.Core.Tasks;
+
+namespace ReelPrep.App.ViewModels;
+
+public enum RowStatus { Waiting, Working, Done, Failed, Skipped, Stopped }
+
+/// <summary>A row of the results list: a folder, a file or a track. The list shows them flattened, indented by depth.</summary>
+public abstract partial class ResultRow : ObservableObject
+{
+    protected ResultRow(ResultsViewModel owner, FolderRow? parent, string name)
+    {
+        Owner = owner;
+        Parent = parent;
+        Name = name;
+        Depth = parent == null ? 0 : parent.Depth + 1;
+    }
+
+    public ResultsViewModel Owner { get; }
+    public FolderRow? Parent { get; }
+    public string Name { get; protected set; }
+    public int Depth { get; }
+    // The scanned folder itself is the hidden root (depth 0); what it holds starts at the left edge.
+    public virtual Avalonia.Thickness Indent => new(4 + Math.Max(0, Depth - 1) * 18, 0, 0, 0);
+
+    public virtual bool IsFolder => false;
+    public virtual bool IsFile => false;
+    public virtual bool IsTrack => false;
+    public virtual bool HasChildren => false;
+
+    [ObservableProperty] public partial bool IsExpanded { get; set; }
+
+    partial void OnIsExpandedChanged(bool value) => Owner.Rebuild();
+
+    [RelayCommand]
+    private void ToggleExpand() => IsExpanded = !IsExpanded;
+
+    public abstract string SizeText { get; }
+    public abstract string AfterText { get; }
+    public abstract string TracksText { get; }
+    public abstract string ActionText { get; }
+    /// <summary>"rewrite", "inplace", "drop", "convert", "quiet", "done", "error": picks the action colour.</summary>
+    public abstract string ActionClass { get; }
+
+    public virtual bool ShowProgress => false;
+    public virtual double Percent => 0;
+    public virtual bool ProgressDone => false;
+
+    /// <summary>Tick box state (files and folders); null for a folder with some files ticked.</summary>
+    public virtual bool? IsChecked { get => null; set { } }
+    public virtual bool CanCheck => false;
+
+    // Detail panel
+    public abstract string DetailTitle { get; }
+    public abstract string DetailPath { get; }
+    public abstract string DetailWhy { get; }
+    public virtual IReadOnlyList<string> DetailChanges => [];
+    public virtual string DetailResult => "";
+    public virtual IReadOnlyList<TrackChoice> TrackChoices => [];
+
+    internal void Refresh()
+    {
+        OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(AfterText));
+        OnPropertyChanged(nameof(TracksText));
+        OnPropertyChanged(nameof(ActionText));
+        OnPropertyChanged(nameof(ActionClass));
+        OnPropertyChanged(nameof(ShowProgress));
+        OnPropertyChanged(nameof(Percent));
+        OnPropertyChanged(nameof(ProgressDone));
+        OnPropertyChanged(nameof(IsChecked));
+        OnPropertyChanged(nameof(DetailWhy));
+        OnPropertyChanged(nameof(DetailChanges));
+        OnPropertyChanged(nameof(DetailResult));
+        OnPropertyChanged(nameof(TrackChoices));
+    }
+}
+
+/// <summary>A button in the detail panel that sets a track's action.</summary>
+public sealed record TrackChoice(string Label, bool IsCurrent, IRelayCommand Command);
+
+public sealed partial class FolderRow : ResultRow
+{
+    public FolderRow(ResultsViewModel owner, FolderRow? parent, string name, string path) : base(owner, parent, name)
+    {
+        Path = path;
+    }
+
+    public string Path { get; }
+    public List<FolderRow> Folders { get; } = [];
+    public List<FileRow> Files { get; } = [];
+
+    public override bool IsFolder => true;
+    public override bool HasChildren => Folders.Count > 0 || Files.Count > 0;
+
+    public IEnumerable<FileRow> AllFiles => Files.Concat(Folders.SelectMany(f => f.AllFiles));
+
+    public override string SizeText => Format.Size(AllFiles.Sum(f => f.Plan.Size));
+    public override string AfterText
+    {
+        get
+        {
+            var changing = AllFiles.Where(f => f.WillRun).ToList();
+            return changing.Count == 0 ? "" : Format.Size(AllFiles.Sum(f => f.WillRun ? f.Plan.EstimatedSize : f.Plan.Size));
+        }
+    }
+
+    public override string TracksText
+    {
+        get
+        {
+            var files = AllFiles.ToList();
+            return Format.Plural(files.Count, "video");
+        }
+    }
+
+    public override string ActionText
+    {
+        get
+        {
+            var files = AllFiles.ToList();
+            int rewrite = files.Count(f => f.WillRun && f.Plan.Action == FileAction.Rewrite);
+            int header = files.Count(f => f.WillRun && f.Plan.Action == FileAction.InPlace);
+            if (Owner.IsRunningOrRan)
+            {
+                int done = files.Count(f => f.Status == RowStatus.Done), failed = files.Count(f => f.Status == RowStatus.Failed);
+                int todo = files.Count(f => f.WillRun);
+                if (todo > 0) return $"{done} of {todo} done" + (failed > 0 ? $", {failed} failed" : "");
+            }
+            var parts = new List<string>();
+            if (rewrite > 0) parts.Add($"{rewrite} to rewrite");
+            if (header > 0) parts.Add($"{header} header-only");
+            return parts.Count == 0 ? "Nothing to do" : string.Join(" · ", parts);
+        }
+    }
+
+    public override string ActionClass => AllFiles.Any(f => f.Status == RowStatus.Failed) ? "error"
+        : AllFiles.Any(f => f.WillRun) ? Owner.IsRunningOrRan && AllFiles.Where(f => f.WillRun).All(f => f.Status == RowStatus.Done) ? "done" : "rewrite"
+        : "quiet";
+
+    public override bool ShowProgress => Owner.IsRunningOrRan && AllFiles.Any(f => f.WillRun);
+    public override double Percent
+    {
+        get
+        {
+            var todo = AllFiles.Where(f => f.WillRun).ToList();
+            if (todo.Count == 0) return 0;
+            long total = todo.Sum(f => f.Weight);
+            return total == 0 ? 0 : 100.0 * todo.Sum(f => f.Weight * f.Percent / 100) / total;
+        }
+    }
+    public override bool ProgressDone => AllFiles.Where(f => f.WillRun).All(f => f.Status is RowStatus.Done);
+
+    public override bool CanCheck => AllFiles.Any(f => f.CanCheck);
+    public override bool? IsChecked
+    {
+        get
+        {
+            var files = AllFiles.Where(f => f.Plan.ChangesSomething).ToList();
+            if (files.Count == 0) return false;
+            int on = files.Count(f => f.Included);
+            return on == 0 ? false : on == files.Count ? true : null;
+        }
+        set
+        {
+            if (Owner.IsRunningOrRan) return;
+            bool to = value != false;
+            foreach (var f in AllFiles.Where(f => f.CanCheck)) f.SetIncluded(to, notify: false);
+            Owner.SelectionChanged();
+        }
+    }
+
+    public override string DetailTitle => Name;
+    public override string DetailPath => Path;
+    public override string DetailWhy
+    {
+        get
+        {
+            var files = AllFiles.ToList();
+            var groups = files.GroupBy(f => f.Plan.Action).OrderBy(g => g.Key).Select(g => $"{g.Count()} {ResultsViewModel.ActionName(g.Key).ToLowerInvariant()}");
+            return string.Join(", ", groups);
+        }
+    }
+}
+
+public sealed partial class FileRow : ResultRow
+{
+    private readonly Dictionary<int, TrackAction> _overrides = [];
+
+    public FileRow(ResultsViewModel owner, FolderRow parent, FilePlan plan) : base(owner, parent, System.IO.Path.GetFileName(plan.Path))
+    {
+        Plan = plan;
+        Included = plan.ChangesSomething;
+        BuildTracks();
+    }
+
+    public FilePlan Plan { get; private set; }
+    public List<TrackRow> Tracks { get; } = [];
+    public bool Included { get; private set; }
+
+    public override bool IsFile => true;
+    public override bool HasChildren => Tracks.Count > 0;
+    public bool WillRun => Included && Plan.ChangesSomething;
+
+    /// <summary>How much this file counts in the progress: bytes written for a rewrite, a token amount for an edit.</summary>
+    public long Weight => Plan.Action == FileAction.Rewrite ? Math.Max(Plan.Size, 1) : 4L << 20;
+
+    [ObservableProperty] public partial RowStatus Status { get; set; }
+    public string Stage { get; private set; } = "";
+    private double _percent;
+    public override double Percent => Status == RowStatus.Done ? 100 : _percent;
+    public FileResult? Result { get; private set; }
+
+    internal void SetIncluded(bool on, bool notify = true)
+    {
+        if (!Plan.ChangesSomething) on = false;
+        if (Included == on) return;
+        Included = on;
+        Refresh();
+        if (notify) Owner.SelectionChanged();
+    }
+
+    public override bool CanCheck => Plan.ChangesSomething && !Owner.IsRunningOrRan;
+    public override bool? IsChecked
+    {
+        get => Included;
+        set => SetIncluded(value == true);
+    }
+
+    internal void SetOverride(int trackId, TrackAction action)
+    {
+        if (Plan.Info == null) return;
+        var rec = Plan.Tracks.FirstOrDefault(t => t.Track.Id == trackId)?.Recommended;
+        if (rec == action) _overrides.Remove(trackId); else _overrides[trackId] = action;
+        Replan();
+    }
+
+    internal void ResetOverrides()
+    {
+        _overrides.Clear();
+        Replan();
+    }
+
+    internal void Replan()
+    {
+        if (Plan.Info == null) return;
+        bool was = Plan.ChangesSomething;
+        Plan = Owner.Task.Plan(Plan.Info, Owner.Options, _overrides.Count > 0 ? _overrides : null);
+        if (!was && Plan.ChangesSomething) Included = true;
+        if (!Plan.ChangesSomething) Included = false;
+        BuildTracks();
+        Refresh();
+        Owner.FileReplanned(this);
+    }
+
+    public bool HasOverrides => _overrides.Count > 0;
+
+    private void BuildTracks()
+    {
+        Tracks.Clear();
+        foreach (var t in Plan.Tracks) Tracks.Add(new TrackRow(Owner, this, t));
+    }
+
+    internal void SetProgress(string stage, double percent)
+    {
+        Status = RowStatus.Working;
+        Stage = stage;
+        _percent = percent;
+        Refresh();
+    }
+
+    internal void SetResult(FileResult r)
+    {
+        Result = r;
+        Status = r.Outcome switch
+        {
+            FileOutcome.Replaced or FileOutcome.Edited => RowStatus.Done,
+            FileOutcome.Skipped => RowStatus.Skipped,
+            FileOutcome.Stopped => RowStatus.Stopped,
+            _ => RowStatus.Failed,
+        };
+        _percent = Status == RowStatus.Done ? 100 : 0;
+        Refresh();
+    }
+
+    public override string SizeText => Format.Size(Plan.Size);
+    public override string AfterText => Status == RowStatus.Done && Result != null ? Format.Size(Result.SizeAfter)
+        : WillRun && Plan.Action == FileAction.Rewrite ? "≈ " + Format.Size(Plan.EstimatedSize) : "";
+
+    public override string TracksText
+    {
+        get
+        {
+            var info = Plan.Info;
+            if (info == null) return "";
+            var parts = new List<string>();
+            int v = info.Video.Count(), a = info.Audio.Count(), s = info.Subtitles.Count();
+            int a2 = Plan.Tracks.Count(t => t.Track.Type == TrackType.Audio && t.Kept);
+            int s2 = Plan.Tracks.Count(t => t.Track.Type == TrackType.Subtitle && t.Kept);
+            int conv = Plan.Tracks.Count(t => t.Action == TrackAction.Convert);
+            if (v > 0) parts.Add(v == 1 ? "video" : $"{v} video");
+            parts.Add(a2 == a ? Format.Plural(a, "audio", "audio") : $"audio {a}→{a2}");
+            if (s > 0 || s2 > 0) parts.Add(s2 == s ? Format.Plural(s, "sub") : $"subs {s}→{s2}");
+            if (conv > 0) parts.Add($"{conv} to convert");
+            return string.Join(" · ", parts);
+        }
+    }
+
+    public override string ActionText => Status switch
+    {
+        RowStatus.Working => $"{Stage}{(Stage is "Writing" or "Reading through" ? $" {_percent:0}%" : "")}",
+        RowStatus.Done => Result?.Outcome == FileOutcome.Edited ? "Edited in place ✓" : "Replaced ✓",
+        RowStatus.Failed => "Failed: " + Result?.Message,
+        RowStatus.Stopped => "Stopped (original kept)",
+        RowStatus.Skipped when Plan.ChangesSomething => "Skipped",
+        _ when Plan.ChangesSomething && !Included => "Left out: " + Plan.Why,
+        _ => Plan.Why,
+    };
+
+    public override string ActionClass => Status switch
+    {
+        RowStatus.Done => "done",
+        RowStatus.Failed => "error",
+        _ when Plan.Action == FileAction.Failed => "error",
+        _ when Plan.Action == FileAction.NotHandled => "quiet",
+        _ when !WillRun => "quiet",
+        _ when Plan.Action == FileAction.InPlace => "inplace",
+        _ => "rewrite",
+    };
+
+    public override bool ShowProgress => Status is RowStatus.Working or RowStatus.Done && WillRun;
+    public override bool ProgressDone => Status == RowStatus.Done;
+
+    public override string DetailTitle => Name;
+    public override string DetailPath => Plan.Path;
+    public override string DetailWhy => ResultsViewModel.ActionName(Plan.Action) + ": " + Plan.Why
+        + (Plan.Action == FileAction.InPlace ? ". Only the file's header is rewritten — a few kilobytes, nothing is copied." : "")
+        + (Plan.Action == FileAction.Rewrite ? ". A new file is written next to it, checked, then swapped in." : "");
+    public override IReadOnlyList<string> DetailChanges => [.. Plan.Changes(), .. Plan.Notes.Select(n => "Note: " + n)];
+    public override string DetailResult => Result == null ? "" : Result.Message + (Result.KeptAt != null ? $" The original is kept at {Result.KeptAt}." : "");
+}
+
+public sealed partial class TrackRow : ResultRow
+{
+    public TrackRow(ResultsViewModel owner, FileRow file, TrackChange change)
+        : base(owner, file.Parent, Label(change))
+    {
+        File = file;
+        Change = change;
+    }
+
+    public FileRow File { get; }
+    public TrackChange Change { get; }
+    public override bool IsTrack => true;
+    public override Avalonia.Thickness Indent => new(4 + File.Depth * 18 + 17, 0, 0, 0);
+
+    public string TypeIcon => Change.Track.Type switch { TrackType.Audio => "audio", TrackType.Subtitle => "sub", TrackType.Video => "video", _ => "other" };
+    public bool IsAudio => Change.Track.Type == TrackType.Audio;
+    public bool IsSubtitle => Change.Track.Type == TrackType.Subtitle;
+    public bool IsVideo => Change.Track.Type is TrackType.Video or TrackType.Other;
+
+    private static string Label(TrackChange c) => $"{FilePlan.TypeName(c.Track)} {c.Track.TypeIndex + 1}";
+
+    public override string SizeText => Change.Track.Bytes > 0 ? Format.Size(Change.Track.Bytes) : "";
+    public override string AfterText => "";
+    public override string TracksText => Change.Track.Describe();
+    public override string ActionText => Change.ActionText + (Change.UserSet ? " (your choice)" : "");
+    public override string ActionClass => Change.Action switch
+    {
+        TrackAction.Drop => "drop",
+        TrackAction.Convert => "convert",
+        _ when Change.Relabels => "inplace",
+        _ => "quiet",
+    };
+
+    public bool CanChange => Change.Choices.Count > 1 && !Owner.IsRunningOrRan;
+
+    /// <summary>Click on the action: the next choice (Keep ↔ Remove, Convert ↔ Copy).</summary>
+    [RelayCommand]
+    private void Cycle()
+    {
+        if (!CanChange) return;
+        var choices = Change.Choices;
+        var next = choices[(choices.ToList().IndexOf(Change.Action) + 1) % choices.Count];
+        File.SetOverride(Change.Track.Id, next);
+    }
+
+    public override string DetailTitle => $"{Name} of {File.Name}";
+    public override string DetailPath => Change.Track.Describe();
+    public override string DetailWhy => Change.Why;
+    public override IReadOnlyList<string> DetailChanges => Change.Action == TrackAction.Keep && !Change.Relabels ? ["Kept as it is"] : [Change.ActionText];
+
+    public override IReadOnlyList<TrackChoice> TrackChoices => !CanChange ? [] : Change.Choices.Select(a => new TrackChoice(
+        a switch { TrackAction.Drop => "Remove this track", TrackAction.Convert => "Convert this track", _ => Change.Choices.Contains(TrackAction.Convert) ? "Copy it as it is" : "Keep this track" },
+        a == Change.Action,
+        new RelayCommand(() => File.SetOverride(Change.Track.Id, a)))).ToList();
+}

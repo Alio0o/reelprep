@@ -1,0 +1,95 @@
+using System.Runtime.InteropServices;
+
+namespace ReelPrep.Core;
+
+public static class Paths
+{
+    public static readonly StringComparer Cmp = StringComparer.OrdinalIgnoreCase;
+
+    /// <summary>The hidden folder ReelPrep keeps inside a scanned folder (kept originals, the swap journal).</summary>
+    public const string MetaDirName = ".reelprep";
+
+    /// <summary>Suffix of a file being written. No video extension, so Plex never picks it up.</summary>
+    public const string PartialSuffix = ".reelprep-partial";
+
+    /// <summary>Suffix of an original moved aside for a moment while its replacement is renamed into place.</summary>
+    public const string OldSuffix = ".reelprep-old";
+
+    /// <summary>Per-user app data (settings, reports, layout): %LOCALAPPDATA%\ReelPrep, or REELPREP_DATA when set.</summary>
+    public static string DataDir =>
+        Environment.GetEnvironmentVariable("REELPREP_DATA") is { Length: > 0 } dir
+            ? dir
+            : Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReelPrep");
+
+    public static string Normalize(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'))));
+
+    public static bool IsNetwork(string path)
+    {
+        if (path.StartsWith(@"\\", StringComparison.Ordinal)) return true;
+        try
+        {
+            var root = Path.GetPathRoot(path);
+            return root != null && new DriveInfo(root).DriveType == DriveType.Network;
+        }
+        catch (Exception) { return false; }
+    }
+
+    public static string Relative(string root, string full)
+    {
+        var rel = Path.GetRelativePath(root, full);
+        return rel.StartsWith("..", StringComparison.Ordinal) ? full : rel;
+    }
+
+    /// <summary>The hidden meta folder in a scanned folder, created on demand, with a .plexignore so Plex skips it.</summary>
+    public static string EnsureMetaDir(string root)
+    {
+        var dir = Path.Join(root, MetaDirName);
+        var info = Directory.CreateDirectory(dir);
+        try
+        {
+            if (!info.Attributes.HasFlag(FileAttributes.Hidden)) info.Attributes |= FileAttributes.Hidden;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* some NAS shares refuse attributes */ }
+        var ignore = Path.Join(dir, ".plexignore");
+        if (!File.Exists(ignore))
+        {
+            try { File.WriteAllText(ignore, "# Files ReelPrep keeps for a while: not part of the library.\n*\n*/*\n"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return dir;
+    }
+
+    /// <summary>Free bytes on the volume holding <paramref name="path"/> (works for UNC shares). Null when unknown.</summary>
+    public static long? FreeBytes(string path)
+    {
+        var probe = path;
+        while (!string.IsNullOrEmpty(probe) && !Directory.Exists(probe))
+            probe = Path.GetDirectoryName(probe);
+        if (string.IsNullOrEmpty(probe)) return null;
+        return GetDiskFreeSpaceEx(probe.EndsWith('\\') ? probe : probe + "\\", out var free, out _, out _) ? (long)free : null;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetDiskFreeSpaceEx(string directory, out ulong freeToCaller, out ulong total, out ulong totalFree);
+
+    /// <summary>Clears read-only so the file can be renamed or deleted. Returns whether it was set.</summary>
+    public static bool ClearReadOnly(string path)
+    {
+        try
+        {
+            var attrs = File.GetAttributes(path);
+            if (!attrs.HasFlag(FileAttributes.ReadOnly)) return false;
+            File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public static void SetReadOnly(string path)
+    {
+        try { File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}

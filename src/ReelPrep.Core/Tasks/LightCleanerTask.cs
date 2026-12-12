@@ -1,0 +1,308 @@
+using System.Text.RegularExpressions;
+using ReelPrep.Core.Media;
+using ReelPrep.Core.Tools;
+
+namespace ReelPrep.Core.Tasks;
+
+public sealed class CleanerOptions
+{
+    /// <summary>The language to keep (ISO 639-2).</summary>
+    public string Language { get; set; } = "eng";
+    /// <summary>When the preferred-language audio exists, also keep the original-language track (for dubbed films).</summary>
+    public bool KeepOriginalAudio { get; set; }
+
+    public CleanerOptions Clone() => (CleanerOptions)MemberwiseClone();
+}
+
+/// <summary>
+/// The light cleaner (from _plex_light_cleaner.ps1): video untouched; English audio kept and other audio removed when
+/// English exists; English subtitles only (all removed when none is English), formats untouched; fonts and other
+/// attachments kept; title and tags cleaned; track names and languages normalised; other formats become MKV.
+/// When only labels change, the file is edited in place with mkvpropedit instead of being written again.
+/// </summary>
+public sealed partial class LightCleanerTask : IMediaTask
+{
+    public string Id => "light-cleaner";
+    public string Name => "Light cleaner";
+    public string Description => "Keeps English audio and subtitles, removes the rest, cleans titles, tags and track names. Video is never re-encoded.";
+    public IReadOnlyList<ToolId> AnalyzeTools => [ToolId.Mkvmerge];
+    public IReadOnlyList<ToolId> RunTools => [ToolId.Mkvmerge, ToolId.Mkvpropedit];
+
+    private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".ts", ".m2ts", ".mts", ".webm", ".mpg", ".mpeg", ".vob", ".flv", ".ogm",
+        ".wmv", ".asf", ".divx", ".3gp", ".rm", ".rmvb", ".mk3d",
+    };
+
+    public bool Handles(string extension) => Extensions.Contains(extension);
+
+    public Task<MediaInfo> ProbeAsync(ToolSet tools, string path, CancellationToken ct) =>
+        MkvMergeProbe.ProbeAsync(tools.PathOf(ToolId.Mkvmerge), path, ct);
+
+    public FilePlan Plan(MediaInfo info, object options, IReadOnlyDictionary<int, TrackAction>? overrides = null)
+    {
+        var o = (CleanerOptions)options;
+        var path = info.Path;
+        if (info.Unsupported)
+            return TaskHelpers.NotHandled(path, Id, $"mkvmerge can read {info.Container} files but can't remux them", info.Size);
+
+        var output = Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase) ? path : Path.ChangeExtension(path, ".mkv");
+        var lang = o.Language;
+        var langLabel = Language.Label(lang);
+        var changes = new List<TrackChange>();
+
+        // Audio: the preferred language when there is any, otherwise everything.
+        var audio = info.Audio.ToList();
+        var matches = audio.ToDictionary(t => t.Id, Language.Identify);
+        var preferred = audio.Where(t => matches[t.Id].Code == lang).ToList();
+        var keepAudio = preferred.Count > 0 ? preferred.Select(t => t.Id).ToHashSet() : audio.Select(t => t.Id).ToHashSet();
+        if (o.KeepOriginalAudio && preferred.Count > 0)
+        {
+            var original = audio.Where(t => matches[t.Id].Code != lang).OrderByDescending(t => t.Default).FirstOrDefault();
+            if (original != null) keepAudio.Add(original.Id);
+        }
+
+        // Subtitles: the preferred language only.
+        var subs = info.Subtitles.ToList();
+        var subMatches = subs.ToDictionary(t => t.Id, Language.Identify);
+
+        TrackAction Choose(Track t, TrackAction recommended) =>
+            overrides != null && overrides.TryGetValue(t.Id, out var a) && a is TrackAction.Keep or TrackAction.Drop ? a : recommended;
+
+        var keptAudioIds = audio.Where(t => Choose(t, keepAudio.Contains(t.Id) ? TrackAction.Keep : TrackAction.Drop) == TrackAction.Keep).Select(t => t.Id).ToList();
+        int audioNo = 0;
+        foreach (var t in info.Tracks)
+        {
+            switch (t.Type)
+            {
+                case TrackType.Video:
+                    changes.Add(Relabel(t, TrackAction.Keep, TrackAction.Keep, [], "Video is never changed; only its label", "Video", "und", null));
+                    break;
+                case TrackType.Audio:
+                {
+                    var m = matches[t.Id];
+                    var rec = keepAudio.Contains(t.Id) ? TrackAction.Keep : TrackAction.Drop;
+                    var act = Choose(t, rec);
+                    var why = rec == TrackAction.Keep
+                        ? preferred.Count == 0 ? $"No {langLabel} audio in this file, so all audio is kept" :
+                          m.Code == lang ? $"{langLabel} ({m.Why})" : $"Original-language audio, kept by your option ({m.Why})"
+                        : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); the {langLabel} audio is kept";
+                    if (act == TrackAction.Keep)
+                    {
+                        audioNo++;
+                        var name = keptAudioIds.Count > 1 ? $"Audio {audioNo}" : "Audio";
+                        // The audio language is kept as it is (as the script did).
+                        changes.Add(Relabel(t, act, rec, [TrackAction.Keep, TrackAction.Drop], why, name, null, m));
+                    }
+                    else changes.Add(new TrackChange { Track = t, Action = act, Recommended = rec, Choices = [TrackAction.Keep, TrackAction.Drop], Why = why, Language = m });
+                    break;
+                }
+                case TrackType.Subtitle:
+                {
+                    var m = subMatches[t.Id];
+                    bool match = m.Code == lang;
+                    var rec = match ? TrackAction.Keep : TrackAction.Drop;
+                    var act = Choose(t, rec);
+                    var why = match ? $"{langLabel} ({m.Why})"
+                        : subs.Any(s => subMatches[s.Id].Code == lang) ? $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); only {langLabel} subtitles are kept"
+                        : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); no {langLabel} subtitles here, so all are removed";
+                    if (act == TrackAction.Keep)
+                    {
+                        var label = m.Known ? m.Label : "";
+                        var name = (label.Length > 0 ? label + " Subtitles" : "Subtitles") + SubtitleKind(t);
+                        changes.Add(Relabel(t, act, rec, [TrackAction.Keep, TrackAction.Drop], why, name, m.Known ? m.Code : null, m));
+                    }
+                    else changes.Add(new TrackChange { Track = t, Action = act, Recommended = rec, Choices = [TrackAction.Keep, TrackAction.Drop], Why = why, Language = m });
+                    break;
+                }
+                default:
+                    changes.Add(new TrackChange { Track = t, Action = TrackAction.Keep, Recommended = TrackAction.Keep, Why = "Kept as it is" });
+                    break;
+            }
+        }
+
+        var title = TaskHelpers.CleanTitle(output);
+        string? newTitle = info.Title == title ? null : title;
+        bool removeTags = info.HasTags;
+        int dropped = changes.Count(c => c.Action == TrackAction.Drop);
+        bool remux = !info.IsMatroska;
+        var notes = new List<string>();
+
+        FileAction action;
+        string why2;
+        if (dropped > 0 || remux)
+        {
+            action = FileAction.Rewrite;
+            var parts = new List<string>();
+            int da = changes.Count(c => c.Action == TrackAction.Drop && c.Track.Type == TrackType.Audio);
+            int ds = changes.Count(c => c.Action == TrackAction.Drop && c.Track.Type == TrackType.Subtitle);
+            if (remux) parts.Add($"{FormatName(info)} to MKV");
+            if (da > 0) parts.Add($"remove {da} audio");
+            if (ds > 0) parts.Add($"remove {ds} subtitle{(ds == 1 ? "" : "s")}");
+            why2 = Capitalize(string.Join(", ", parts));
+            if (!output.Equals(path, StringComparison.OrdinalIgnoreCase) && File.Exists(output))
+                return new FilePlan
+                {
+                    Path = path, TaskId = Id, Info = info, Action = FileAction.NotHandled, Tracks = changes, OutputPath = output,
+                    Size = info.Size, EstimatedSize = info.Size,
+                    Why = $"{Path.GetFileName(output)} is already there; this file is left as it is",
+                };
+        }
+        else if (newTitle != null || removeTags || changes.Any(c => c.Relabels))
+        {
+            action = FileAction.InPlace;
+            var parts = new List<string>();
+            if (newTitle != null) parts.Add("title");
+            if (removeTags) parts.Add("tags");
+            int labels = changes.Count(c => c.Relabels);
+            if (labels > 0) parts.Add($"{labels} track label{(labels == 1 ? "" : "s")}");
+            why2 = "Fix " + string.Join(", ", parts) + " (header only)";
+        }
+        else
+        {
+            action = FileAction.NoChange;
+            why2 = "Already clean";
+        }
+
+        long estimate = info.Size;
+        if (action == FileAction.Rewrite)
+        {
+            foreach (var c in changes.Where(c => c.Action == TrackAction.Drop))
+            {
+                long b = TaskHelpers.Bytes(c.Track, info.DurationSeconds);
+                if (b == 0) notes.Add("Some removed tracks don't say how big they are; the size after is a rough guess.");
+                estimate -= b;
+            }
+        }
+        if (keptAudioIds.Count == 0 && audio.Count > 0) notes.Add("No audio track is left.");
+
+        return new FilePlan
+        {
+            Path = path, TaskId = Id, Info = info, Action = action, Why = why2, Tracks = changes, NewTitle = newTitle,
+            RemoveTags = removeTags, OutputPath = output, Size = info.Size, EstimatedSize = Math.Max(0, estimate), Notes = notes.Distinct().ToList(),
+        };
+    }
+
+    private static TrackChange Relabel(Track t, TrackAction act, TrackAction rec, IReadOnlyList<TrackAction> choices, string why,
+        string name, string? language, LanguageMatch? match) => new()
+    {
+        Track = t,
+        Action = act,
+        Recommended = rec,
+        Choices = choices,
+        Why = why,
+        Language = match,
+        NewName = (t.Name ?? "") == name ? null : name,
+        NewLanguage = language == null || SameLanguage(t, language) ? null : language,
+    };
+
+    private static bool SameLanguage(Track t, string code) =>
+        t.Language.Equals(code, StringComparison.OrdinalIgnoreCase)
+        && (t.LanguageIetf == null || code != "und" || t.LanguageIetf is "und" or "");
+
+    /// <summary>" (Forced)" or " (SDH)", from the flags or the old name, so two English tracks stay apart.</summary>
+    internal static string SubtitleKind(Track t)
+    {
+        var name = (t.Name ?? "").ToLowerInvariant();
+        if (t.Forced || ForcedWord().IsMatch(name)) return " (Forced)";
+        if (t.HearingImpaired || SdhWord().IsMatch(name)) return " (SDH)";
+        return "";
+    }
+
+    [GeneratedRegex(@"\bforced\b")]
+    private static partial Regex ForcedWord();
+
+    [GeneratedRegex(@"\b(sdh|cc|hearing[ -]impaired|hi)\b")]
+    private static partial Regex SdhWord();
+
+    private static string FormatName(MediaInfo info) =>
+        info.IsMp4 ? Path.GetExtension(info.Path).TrimStart('.').ToUpperInvariant() : info.Container.Split('/', ' ')[0];
+
+    private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    public IReadOnlyList<ToolStep> Steps(FilePlan plan, object options, string target)
+    {
+        if (plan.Action == FileAction.InPlace)
+        {
+            var a = new List<string> { target };
+            if (plan.NewTitle != null) a.AddRange(["--edit", "info", "--set", "title=" + plan.NewTitle]);
+            if (plan.RemoveTags) a.AddRange(["--tags", "all:"]);
+            foreach (var c in plan.Tracks.Where(c => c.Relabels))
+            {
+                a.AddRange(["--edit", $"track:@{c.Track.Number}"]);
+                if (c.NewName != null)
+                {
+                    if (c.NewName.Length == 0) a.AddRange(["--delete", "name"]);
+                    else a.AddRange(["--set", "name=" + c.NewName]);
+                }
+                if (c.NewLanguage != null) a.AddRange(["--set", "language=" + c.NewLanguage]);
+            }
+            return [new ToolStep(ToolId.Mkvpropedit, a, ProgressKind.None)];
+        }
+
+        var args = new List<string>
+        {
+            "--gui-mode", "-o", target,
+            "--title", plan.NewTitle ?? plan.Info?.Title ?? TaskHelpers.CleanTitle(plan.OutputPath),
+            "--no-global-tags", "--no-track-tags", "--disable-track-statistics-tags",
+        };
+        var audio = plan.Tracks.Where(c => c.Track.Type == TrackType.Audio).ToList();
+        var subs = plan.Tracks.Where(c => c.Track.Type == TrackType.Subtitle).ToList();
+        if (audio.Count > 0)
+        {
+            var keep = audio.Where(c => c.Kept).Select(c => c.Track.Id.ToString()).ToList();
+            if (keep.Count == 0) args.Add("--no-audio");
+            else if (keep.Count < audio.Count) args.AddRange(["--audio-tracks", string.Join(",", keep)]);
+        }
+        if (subs.Count > 0)
+        {
+            var keep = subs.Where(c => c.Kept).Select(c => c.Track.Id.ToString()).ToList();
+            if (keep.Count == 0) args.Add("--no-subtitles");
+            else if (keep.Count < subs.Count) args.AddRange(["--subtitle-tracks", string.Join(",", keep)]);
+        }
+        foreach (var c in plan.Tracks.Where(c => c.Kept))
+        {
+            if (c.NewName != null) args.AddRange(["--track-name", $"{c.Track.Id}:{c.NewName}"]);
+            if (c.NewLanguage != null) args.AddRange(["--language", $"{c.Track.Id}:{c.NewLanguage}"]);
+        }
+        // Never --no-attachments: embedded fonts stay. Nothing is re-encoded: mkvmerge copies the streams.
+        args.Add(plan.Path);
+        return [new ToolStep(ToolId.Mkvmerge, args, ProgressKind.Mkvmerge)];
+    }
+
+    public VerifyResult Verify(FilePlan plan, MediaInfo output)
+    {
+        var input = plan.Info!;
+        if (!output.IsMatroska) return VerifyResult.Fail($"The result is {output.Container}, not Matroska.");
+        var kept = plan.Tracks.Where(c => c.Kept).ToList();
+        if (output.Tracks.Count != kept.Count)
+            return VerifyResult.Fail($"Expected {kept.Count} tracks, found {output.Tracks.Count}.");
+        for (int i = 0; i < kept.Count; i++)
+        {
+            var want = kept[i];
+            var got = output.Tracks[i];
+            var n = $"Track {i + 1}";
+            if (got.Type != want.Track.Type) return VerifyResult.Fail($"{n} is {got.Type}, expected {want.Track.Type}.");
+            bool codecMayChange = !input.IsMatroska && got.Type == TrackType.Subtitle; // MP4 timed text becomes SRT
+            if (!codecMayChange && got.Codec != want.Track.Codec) return VerifyResult.Fail($"{n} is {got.Codec}, expected {want.Track.Codec}.");
+            if (got.Channels != want.Track.Channels) return VerifyResult.Fail($"{n} has {got.Channels} channels, expected {want.Track.Channels}.");
+            var name = want.NewName ?? want.Track.Name ?? "";
+            if ((got.Name ?? "") != name) return VerifyResult.Fail($"{n} is named “{got.Name}”, expected “{name}”.");
+            var lang = want.NewLanguage ?? want.Track.Language;
+            if (!got.Language.Equals(lang, StringComparison.OrdinalIgnoreCase)) return VerifyResult.Fail($"{n} has language {got.Language}, expected {lang}.");
+            if (got.Forced != want.Track.Forced || got.Default != want.Track.Default && input.IsMatroska)
+                return VerifyResult.Fail($"{n} lost its default or forced flag.");
+        }
+        var title = plan.NewTitle ?? input.Title ?? "";
+        if ((output.Title ?? "") != title && !(plan.Action == FileAction.Rewrite && plan.NewTitle == null && input.Title == null))
+            return VerifyResult.Fail($"The title is “{output.Title}”, expected “{title}”.");
+        if (output.HasTags) return VerifyResult.Fail("Tags are still there.");
+        if (output.Attachments != input.Attachments) return VerifyResult.Fail($"{input.Attachments} attachment(s) before, {output.Attachments} after.");
+        if (input.IsMatroska && output.Chapters != input.Chapters) return VerifyResult.Fail($"{input.Chapters} chapter(s) before, {output.Chapters} after.");
+        if (!TaskHelpers.DurationClose(input.DurationSeconds, output.DurationSeconds))
+            return VerifyResult.Fail($"Length {input.DurationSeconds:F1} s before, {output.DurationSeconds:F1} s after.");
+        return VerifyResult.Pass(plan.Action == FileAction.InPlace
+            ? "Labels, title and tags read back as planned; tracks unchanged."
+            : $"{kept.Count} tracks as planned (types, codecs, names, languages), attachments, chapters and length match.");
+    }
+}

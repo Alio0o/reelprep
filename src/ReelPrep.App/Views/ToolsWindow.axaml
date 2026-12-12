@@ -1,0 +1,77 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ReelPrep.App.ViewModels"
+        x:Class="ReelPrep.App.Views.ToolsWindow"
+        x:DataType="vm:ToolsViewModel"
+        Title="External tools"
+        Icon="/Assets/reelprep.ico"
+        Width="720" Height="600" MinWidth="560" MinHeight="420"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16,14">
+        <TextBlock DockPanel.Dock="Top" Classes="h" Text="External tools" />
+        <TextBlock DockPanel.Dock="Top" Classes="secondary" TextWrapping="Wrap" Margin="0,4,0,10" FontSize="12"
+                   Text="ReelPrep does the reading and writing of video files with two free programs. Install puts them in with winget (Windows' own package manager); they are found straight away, no restart needed." />
+        <Border DockPanel.Dock="Top" Classes="banner warning" IsVisible="{Binding WingetMissing}">
+            <TextBlock TextWrapping="Wrap" Text="winget isn't available on this PC, so Install can't work here. Install MKVToolNix (mkvtoolnix.download) and FFmpeg (gyan.dev) yourself, then press Browse to point at them, or Look again." />
+        </Border>
+
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Text="MKVToolNix is GPL-2.0 and FFmpeg (gyan.dev build) is GPL-3.0. They are installed as separate programs and run as-is; ReelPrep doesn't include or change them." />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0">
+                <Button Classes="tool" Content="Look again" Command="{Binding RefreshCommand}" IsEnabled="{Binding !Busy}" />
+                <Button Classes="primary" Content="Close" IsCancel="True" IsDefault="True" Click="OnClose" />
+            </StackPanel>
+        </Grid>
+
+        <Grid RowDefinitions="Auto,*">
+            <ItemsControl ItemsSource="{Binding Packages}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ToolPackage">
+                        <Border Background="{DynamicResource RpPanel}" CornerRadius="8" Padding="14,10" Margin="0,0,0,8">
+                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto">
+                                <Panel Grid.RowSpan="3" Width="22" Margin="0,2,10,0" VerticalAlignment="Top">
+                                    <Path Classes="icon" Data="{StaticResource IconCheck}" Stroke="{DynamicResource RpSuccess}" IsVisible="{Binding IsFound}" />
+                                    <Path Classes="icon" Data="{StaticResource IconAlert}" Stroke="{DynamicResource RpWarning}" IsVisible="{Binding !IsFound}" />
+                                </Panel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
+                                    <TextBlock Classes="secondary" Text="{Binding Status}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Classes="secondary" FontSize="12" Text="{Binding What}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Classes="muted" FontSize="11" Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <StackPanel Grid.Column="2" Grid.RowSpan="3" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0">
+                                    <Button Classes="primary" Command="{Binding InstallCommand}" IsEnabled="{Binding CanInstall}" IsVisible="{Binding !IsFound}" HorizontalAlignment="Stretch">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Path Classes="icon" Data="{StaticResource IconDownload}" Stroke="{DynamicResource RpOnAccent}" />
+                                            <TextBlock Text="Install" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Classes="tool" Content="Update" Command="{Binding InstallCommand}" IsEnabled="{Binding CanInstall}" IsVisible="{Binding IsFound}" HorizontalAlignment="Stretch"
+                                            ToolTip.Tip="Run winget again: installs the newest version if there is one" />
+                                    <Button Classes="tool" Content="Browse…" Command="{Binding BrowseCommand}" HorizontalAlignment="Stretch" />
+                                </StackPanel>
+                                <ProgressBar Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Classes="slim" IsIndeterminate="True" IsVisible="{Binding IsInstalling}" VerticalAlignment="Bottom" Margin="0,8,0,0" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Grid.Row="1" BorderBrush="{DynamicResource RpBorder}" BorderThickness="1" CornerRadius="6" Padding="6" IsVisible="{Binding Log.Count}">
+                <ListBox x:Name="LogList" ItemsSource="{Binding Log}" Background="Transparent">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="Padding" Value="4,0" />
+                            <Setter Property="MinHeight" Value="0" />
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

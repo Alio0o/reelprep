@@ -1,0 +1,17 @@
+# Build output
+bin/
+obj/
+dist/
+*.user
+.vs/
+.vscode/
+.idea/
+TestResults/
+
+# Generated test media and screenshots (never commit real media)
+test-data/
+
+# ReelPrep's own working files, in case a test folder ends up inside the repository
+.reelprep/
+*.reelprep-partial
+*.reelprep-old

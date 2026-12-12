@@ -1,0 +1,628 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ReelPrep.App.ViewModels"
+        xmlns:svc="using:ReelPrep.App.Services"
+        x:Class="ReelPrep.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="ReelPrep"
+        Width="1360" Height="880" MinWidth="1000" MinHeight="620"
+        Icon="/Assets/reelprep.ico"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.KeyBindings>
+        <KeyBinding Gesture="F5" Command="{Binding AnalyzeCommand}" />
+        <KeyBinding Gesture="F7" Command="{Binding RunTaskCommand}" />
+        <KeyBinding Gesture="Escape" Command="{Binding StopCommand}" />
+        <KeyBinding Gesture="Ctrl+O" Command="{Binding ChooseFolderCommand}" />
+        <KeyBinding Gesture="Alt+P" Command="{Binding ProgramOptionsCommand}" />
+        <KeyBinding Gesture="Alt+K" Command="{Binding OpenKeptOriginalsCommand}" />
+        <KeyBinding Gesture="Alt+T" Command="{Binding OpenToolsCommand}" />
+    </Window.KeyBindings>
+
+    <Window.Styles>
+        <Style Selector="ListBox.tree > ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+        <Style Selector="ListBox.tree > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource RpAccentSoft}" />
+        </Style>
+        <Style Selector="ListBox.side > ListBoxItem">
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Margin" Value="0,1" />
+        </Style>
+        <Style Selector="ListBox.side > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource RpSelected}" />
+            <Setter Property="Foreground" Value="{DynamicResource RpText}" />
+        </Style>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="{DynamicResource RpWindow}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RpBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Padding" Value="9,5,9,4" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Border.panel">
+            <Setter Property="Background" Value="{DynamicResource RpPanel}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14,10,14,12" />
+        </Style>
+        <Style Selector="TextBlock.cell">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="TextBlock.head">
+            <Setter Property="Foreground" Value="{DynamicResource RpMuted}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="TextBlock.label">
+            <Setter Property="Foreground" Value="{DynamicResource RpMuted}" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style Selector="TextBlock.big">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <!-- Column resize handles: an invisible strip on each header's right edge, with a hairline -->
+        <Style Selector="Thumb.col">
+            <Setter Property="Width" Value="9" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="Margin" Value="0,0,-5,0" />
+            <Setter Property="Cursor" Value="SizeWestEast" />
+            <Setter Property="ZIndex" Value="1" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="Transparent">
+                        <Border Width="1" Height="14" Background="{DynamicResource RpBorder}" HorizontalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Thumb.col:pointerover /template/ Border > Border">
+            <Setter Property="Background" Value="{DynamicResource RpAccent}" />
+            <Setter Property="Height" Value="22" />
+        </Style>
+        <Style Selector="ProgressBar.row">
+            <Setter Property="Height" Value="6" />
+            <Setter Property="MinHeight" Value="6" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource RpBorder}" />
+        </Style>
+        <Style Selector="ProgressBar">
+            <Setter Property="MinWidth" Value="0" />
+        </Style>
+        <!-- Action colours -->
+        <Style Selector="TextBlock.act-rewrite"><Setter Property="Foreground" Value="{DynamicResource RpAccent}" /></Style>
+        <Style Selector="TextBlock.act-inplace"><Setter Property="Foreground" Value="{DynamicResource RpSuccess}" /></Style>
+        <Style Selector="TextBlock.act-drop"><Setter Property="Foreground" Value="{DynamicResource RpDanger}" /></Style>
+        <Style Selector="TextBlock.act-convert"><Setter Property="Foreground" Value="{DynamicResource RpWarning}" /></Style>
+        <Style Selector="TextBlock.act-quiet"><Setter Property="Foreground" Value="{DynamicResource RpMuted}" /></Style>
+        <Style Selector="TextBlock.act-done"><Setter Property="Foreground" Value="{DynamicResource RpSuccess}" /></Style>
+        <Style Selector="TextBlock.act-error"><Setter Property="Foreground" Value="{DynamicResource RpDanger}" /></Style>
+        <Style Selector="Button.choice">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.choice TextBlock">
+            <Setter Property="TextDecorations" Value="Underline" />
+        </Style>
+        <Style Selector="RadioButton, CheckBox">
+            <Setter Property="MinHeight" Value="26" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel>
+        <!-- Menu -->
+        <Menu DockPanel.Dock="Top" Padding="6,2" Background="{DynamicResource RpBrandBar}">
+            <MenuItem Header="_File">
+                <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
+                <MenuItem Header="Recent folders" ItemsSource="{Binding RecentFolders}">
+                    <MenuItem.Styles>
+                        <Style Selector="MenuItem > MenuItem" x:DataType="x:String">
+                            <Setter Property="Header" Value="{Binding}" />
+                            <Setter Property="Command" Value="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UseRecentCommand}" />
+                            <Setter Property="CommandParameter" Value="{Binding}" />
+                        </Style>
+                    </MenuItem.Styles>
+                </MenuItem>
+                <MenuItem Header="Open the folder in Explorer" Command="{Binding OpenFolderCommand}" />
+                <Separator />
+                <MenuItem Header="Quit" Command="{Binding QuitCommand}" />
+            </MenuItem>
+            <MenuItem Header="_Task">
+                <MenuItem Header="Analyze" Command="{Binding AnalyzeCommand}" InputGesture="F5" />
+                <MenuItem Header="Run" Command="{Binding RunTaskCommand}" InputGesture="F7" />
+                <MenuItem Header="Stop" Command="{Binding StopCommand}" InputGesture="Escape" />
+            </MenuItem>
+            <MenuItem Header="_Tools">
+                <MenuItem Header="External tools (MKVToolNix, FFmpeg)…" Command="{Binding OpenToolsCommand}" InputGesture="Alt+T" />
+                <MenuItem Header="Kept originals…" Command="{Binding OpenKeptOriginalsCommand}" InputGesture="Alt+K" />
+                <Separator />
+                <MenuItem Header="Open the last run's report" Command="{Binding OpenReportCommand}" IsEnabled="{Binding HasReport}" />
+                <MenuItem Header="Open the reports folder" Command="{Binding OpenReportsCommand}" />
+                <Separator />
+                <MenuItem Header="{Binding InstallMenuText}" Command="{Binding InstallCommand}" />
+                <Separator />
+                <MenuItem Header="Options…" Command="{Binding ProgramOptionsCommand}" InputGesture="Alt+P" />
+            </MenuItem>
+        </Menu>
+
+        <!-- Toolbar -->
+        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,1" Padding="12,8" Background="{DynamicResource RpBrandBar}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="tool" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding CanAnalyze}"
+                            ToolTip.Tip="Read every video in the folder and show what the task would change. Changes nothing. (F5)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Path Classes="icon" Data="{StaticResource IconSearch}" />
+                            <TextBlock Text="Analyze" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="primary" Command="{Binding RunTaskCommand}" IsEnabled="{Binding CanRun}"
+                            ToolTip.Tip="Carry out the ticked changes (F7)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Path Classes="icon" Data="{StaticResource IconPlay}" Fill="{DynamicResource RpOnAccent}" StrokeThickness="0" />
+                            <TextBlock Text="Run" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="tool" Command="{Binding StopCommand}" IsVisible="{Binding IsBusy}"
+                            ToolTip.Tip="Stop: the file being written is thrown away and its original kept; finished files stay done (Esc)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Path Classes="icon" Data="{StaticResource IconStop}" />
+                            <TextBlock Text="Stop" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <!-- The folder -->
+                <Border Grid.Column="1" Classes="card" Margin="16,0" MaxWidth="760" HorizontalAlignment="Left" MinWidth="420"
+                        PointerPressed="OnFolderCardPressed" ToolTip.Tip="Choose the folder (Ctrl+O)">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Panel Margin="2,0,10,0" VerticalAlignment="Center">
+                            <Path Classes="icon accent" Data="{StaticResource IconDesktop}" IsVisible="{Binding !FolderIsNetwork}" Width="18" Height="18" />
+                            <Path Classes="icon accent" Data="{StaticResource IconServer}" IsVisible="{Binding FolderIsNetwork}" Width="18" Height="18" />
+                        </Panel>
+                        <StackPanel Grid.Column="1" Spacing="1">
+                            <TextBlock Text="{Binding FolderLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Classes="secondary" Text="{Binding FolderSubtitle}" TextTrimming="PrefixCharacterEllipsis" FontSize="12" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Classes="muted" Text="Change…" VerticalAlignment="Center" FontSize="12" Margin="10,0,2,0" />
+                    </Grid>
+                </Border>
+
+                <Button Grid.Column="2" Classes="tool" Command="{Binding ProgramOptionsCommand}" ToolTip.Tip="Options (Alt+P)" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Classes="icon" Data="{StaticResource IconSliders}" />
+                        <TextBlock Text="Options" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <Grid ColumnDefinitions="262,*">
+            <!-- Sidebar: tasks and recent folders -->
+            <Border Background="{DynamicResource RpPanel}" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,0,1,0">
+                <DockPanel Margin="8,10">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="9" Margin="6,2,0,14">
+                        <Image Source="/Assets/logo-64.png" Width="30" Height="30" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="ReelPrep" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource RpAccent}" />
+                            <TextBlock Classes="muted" Text="Video library tidy-up" FontSize="11" />
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Tasks" Margin="8,0,0,6" />
+                    <ListBox DockPanel.Dock="Top" Classes="side" ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}"
+                             Background="Transparent" IsEnabled="{Binding !IsBusy}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TaskCard">
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <Panel Width="18" Margin="0,2,9,0" VerticalAlignment="Top">
+                                        <Path Classes="icon accent" Data="{StaticResource IconBroom}" IsVisible="{Binding IsCleaner}" />
+                                        <Path Classes="icon accent" Data="{StaticResource IconSpeaker}" IsVisible="{Binding IsAudio}" />
+                                    </Panel>
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                        <TextBlock Classes="muted" Text="{Binding Description}" FontSize="11" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Recent folders" Margin="8,16,0,6" />
+                    <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="4,8,4,0">
+                        <Button Classes="link" Content="Choose a folder…" Command="{Binding ChooseFolderCommand}" />
+                        <Button Classes="link" Content="Kept originals…" Command="{Binding OpenKeptOriginalsCommand}" />
+                        <Button Classes="link" Content="External tools…" Command="{Binding OpenToolsCommand}" />
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding RecentFolders}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Button Classes="link" Margin="8,3" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UseRecentCommand}"
+                                        CommandParameter="{Binding}" ToolTip.Tip="{Binding}" Foreground="{DynamicResource RpSecondary}">
+                                    <TextBlock Text="{Binding}" TextTrimming="PrefixCharacterEllipsis" FontSize="12" />
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DockPanel>
+            </Border>
+
+            <!-- Main panel -->
+            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto,170" Margin="12,10,12,0">
+                <!-- Banners -->
+                <StackPanel Grid.Row="0">
+                    <Border Classes="banner warning" IsVisible="{Binding HasMissingTools}">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Path Classes="icon" Data="{StaticResource IconAlert}" Stroke="{DynamicResource RpWarning}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding MissingToolsText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <Button Grid.Column="2" Classes="primary" Content="Install…" Command="{Binding OpenToolsCommand}" Margin="12,0,0,0" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="banner blocker" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Path Classes="icon" Data="{StaticResource IconAlert}" Stroke="{DynamicResource RpDanger}" Margin="0,0,10,0" VerticalAlignment="Top" />
+                            <TextBlock Grid.Column="1" Text="{Binding Error}" TextWrapping="Wrap" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Task options (hidden while busy, when the progress card takes its place) -->
+                <Border Grid.Row="1" Classes="panel" Margin="0,0,0,8" IsVisible="{Binding !IsBusy}">
+                    <Grid ColumnDefinitions="*,24,Auto">
+                        <!-- Light cleaner -->
+                        <StackPanel Spacing="6" IsVisible="{Binding IsCleaner}">
+                            <TextBlock Classes="label" Text="LIGHT CLEANER" />
+                            <WrapPanel Orientation="Horizontal">
+                                <TextBlock Text="Keep audio and subtitles in" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <ComboBox ItemsSource="{Binding Languages}" SelectedIndex="{Binding LanguageIndex}" MinWidth="130" Margin="0,0,18,0" />
+                                <CheckBox Content="Also keep the original-language audio (for dubbed films)" IsChecked="{Binding KeepOriginalAudio}" />
+                            </WrapPanel>
+                            <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
+                                       Text="Video is never re-encoded. Subtitle formats and embedded fonts stay as they are. Files that only need new labels, titles or tags are edited in place, without copying." />
+                        </StackPanel>
+                        <!-- Audio converter -->
+                        <StackPanel Spacing="6" IsVisible="{Binding IsAudio}">
+                            <TextBlock Classes="label" Text="AUDIO CONVERTER" />
+                            <WrapPanel Orientation="Horizontal">
+                                <TextBlock Text="Mode" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <ComboBox ItemsSource="{Binding AudioModes}" SelectedIndex="{Binding AudioModeIndex}" MinWidth="360" Margin="0,0,14,0" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCustomAac}" Margin="0,0,14,0">
+                                    <NumericUpDown Value="{Binding AacKbps}" Minimum="32" Maximum="1536" Increment="32" FormatString="0" Width="130" />
+                                    <TextBlock Text="kb/s" VerticalAlignment="Center" />
+                                    <CheckBox Content="Stereo" IsChecked="{Binding ForceStereo}" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCustomAc3}" Margin="0,0,14,0">
+                                    <NumericUpDown Value="{Binding Ac3Kbps}" Minimum="32" Maximum="640" Increment="32" FormatString="0" Width="130" />
+                                    <TextBlock Text="kb/s (AC3 tops out at 640)" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </WrapPanel>
+                            <CheckBox Content="Copy tracks that are already in the target format (no second encode)" IsChecked="{Binding SkipCompatible}" />
+                        </StackPanel>
+
+                        <Border Grid.Column="1" Width="1" Background="{DynamicResource RpBorder}" HorizontalAlignment="Center" />
+
+                        <!-- Originals and checking: per run -->
+                        <StackPanel Grid.Column="2" Spacing="4" MaxWidth="400">
+                            <TextBlock Classes="label" Text="WHEN A FILE IS REPLACED" />
+                            <RadioButton GroupName="orig" Content="Keep the original (empty them in one go later)" IsChecked="{Binding KeepOriginals}" />
+                            <RadioButton GroupName="orig" Content="Delete the original right away" IsChecked="{Binding DeleteOriginals}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                                <TextBlock Text="Full read-through" VerticalAlignment="Center" />
+                                <ComboBox ItemsSource="{Binding ReadThroughModes}" SelectedIndex="{Binding ReadThroughIndex}" MinWidth="200" />
+                            </StackPanel>
+                            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{Binding ReadThroughHint}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Progress: analyze (found, read, what's planned so far) and run (files, data, speed, current file) -->
+                <Border Grid.Row="2" Classes="panel" Margin="0,0,0,8" IsVisible="{Binding IsBusy}">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <TextBlock Text="{Binding ProgressTitle}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Classes="secondary" Text="{Binding ProgressText}" Margin="14,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Text="{Binding ProgressPercentText}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
+                        </Grid>
+                        <ProgressBar Classes="big" Value="{Binding ProgressValue}" IsIndeterminate="{Binding ProgressIndeterminate}" />
+
+                        <!-- Analyze -->
+                        <Grid ColumnDefinitions="*,12,*,12,2*" IsVisible="{Binding IsAnalyzing}" Margin="0,2,0,0">
+                            <Border Background="{DynamicResource RpLeftTint}" CornerRadius="6" Padding="10,8">
+                                <StackPanel Spacing="4">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Classes="label" Text="FOUND" />
+                                        <Path Grid.Column="1" Classes="icon" Data="{StaticResource IconCheck}" Stroke="{DynamicResource RpSuccess}" Width="14" Height="14" IsVisible="{Binding FoundDone}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding FoundText}" FontSize="14" />
+                                    <TextBlock Classes="muted" FontSize="12" Text="{Binding FoundFolder}" TextTrimming="PrefixCharacterEllipsis" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" Background="{DynamicResource RpRightTint}" CornerRadius="6" Padding="10,8">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="label" Text="TRACKS READ" />
+                                    <TextBlock Text="{Binding ReadText}" FontSize="14" />
+                                    <ProgressBar Classes="slim" Value="{Binding ReadValue}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="4" Background="{DynamicResource RpWindow}" CornerRadius="6" Padding="10,8">
+                                <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto">
+                                    <TextBlock Classes="label" Text="HEADER-ONLY" />
+                                    <TextBlock Grid.Column="1" Classes="label" Text="REWRITE" />
+                                    <TextBlock Grid.Column="2" Classes="label" Text="ALREADY FINE" />
+                                    <TextBlock Grid.Column="3" Classes="label" Text="SKIPPED" />
+                                    <TextBlock Grid.Row="1" Classes="big" Text="{Binding TallyHeader}" Foreground="{DynamicResource RpSuccess}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="big" Text="{Binding TallyRewrite}" Foreground="{DynamicResource RpAccent}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Classes="big" Text="{Binding TallyFine}" Foreground="{DynamicResource RpSecondary}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="3" Classes="big" Text="{Binding TallyOther}" Foreground="{DynamicResource RpMuted}" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <!-- Run -->
+                        <StackPanel Spacing="6" IsVisible="{Binding IsRunning}">
+                            <StackPanel Orientation="Horizontal" Spacing="24">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Classes="secondary" Text="Files" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding FilesText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Classes="secondary" Text="Data" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding DataText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding SpeedText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <TextBlock Classes="secondary" Text="{Binding EtaText}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding CurrentFileText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <TextBlock Text="{Binding CurrentFileText}" TextTrimming="PrefixCharacterEllipsis" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="muted" Text="{Binding CurrentStageText}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                            <ProgressBar Classes="slim" Value="{Binding CurrentPercent}" IsVisible="{Binding CurrentHasBar}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Before the first analyze -->
+                <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14" IsVisible="{Binding ShowEmptyState}">
+                    <TextBlock Classes="h" Text="{Binding SelectedTask.Name}" HorizontalAlignment="Center" />
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="secondary" FontSize="15" Text="1.  Choose a folder: a drive, a USB disk or a NAS share" />
+                        <TextBlock Classes="secondary" FontSize="15" Text="2.  Press Analyze (F5). Nothing is changed yet" />
+                        <TextBlock Classes="secondary" FontSize="15" Text="3.  Review what changes per file and track, then press Run (F7)" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                        <Button Classes="tool" Content="Choose a folder" Command="{Binding ChooseFolderCommand}" />
+                        <Button Classes="primary" Content="Analyze" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding CanAnalyze}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Results -->
+                <Panel Grid.Row="3" IsVisible="{Binding HasResults}">
+                    <Grid RowDefinitions="Auto,Auto,*" ColumnDefinitions="*,Auto" DataContext="{Binding Results}" x:DataType="vm:ResultsViewModel">
+                        <!-- View chips -->
+                        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="2" Margin="0,0,0,6">
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsChanges}" Content="{Binding ChangesCount, StringFormat='Changes {0:N0}'}" />
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsInPlace}" Content="{Binding InPlaceCount, StringFormat='Header-only {0:N0}'}"
+                                          ToolTip.Tip="Only labels, title or tags change: edited in place, nothing copied" />
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsRewrite}" Content="{Binding RewriteCount, StringFormat='Rewrite {0:N0}'}"
+                                          ToolTip.Tip="Tracks removed, audio converted or the format changes: a new file is written" />
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsNoChange}" Content="{Binding NoChangeCount, StringFormat='Already fine {0:N0}'}" />
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsSkipped}" Content="{Binding SkippedCount, StringFormat='Skipped {0:N0}'}" />
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsProblems}" Content="{Binding ProblemsCount, StringFormat='Problems {0:N0}'}" />
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsAll}" Content="{Binding AllCount, StringFormat='Everything {0:N0}'}" />
+                            <Border Width="1" Height="18" Background="{DynamicResource RpBorder}" Margin="8,0" />
+                            <Button Classes="link" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="0,0,10,0" />
+                            <Button Classes="link" Content="Collapse all" Command="{Binding CollapseAllCommand}" />
+                        </StackPanel>
+
+                        <!-- Column headers: drag an edge to resize a column; double-click "Name" for the default widths -->
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="30" SizeChanged="OnTreeHeaderSizeChanged">
+                            <TextBlock Classes="cell head" Text="Name" Background="Transparent" Tag="reset" Padding="44,0,0,0"
+                                       DoubleTapped="OnColumnsReset" ToolTip.Tip="Drag the edges between column titles to resize them. Double-click here for the default widths." />
+                            <Panel Grid.Column="1" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}">
+                                <TextBlock Classes="cell head" Text="Size" HorizontalAlignment="Right" />
+                                <Thumb Classes="col" Tag="Size" DragDelta="OnColumnDrag" DragCompleted="OnColumnDragDone" />
+                            </Panel>
+                            <Panel Grid.Column="2" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}">
+                                <TextBlock Classes="cell head" Text="After" HorizontalAlignment="Right" />
+                                <Thumb Classes="col" Tag="After" DragDelta="OnColumnDrag" DragCompleted="OnColumnDragDone" />
+                            </Panel>
+                            <Panel Grid.Column="3" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}">
+                                <TextBlock Classes="cell head" Text="Tracks" />
+                                <Thumb Classes="col" Tag="Tracks" DragDelta="OnColumnDrag" DragCompleted="OnColumnDragDone" />
+                            </Panel>
+                            <Panel Grid.Column="4" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}">
+                                <TextBlock Classes="cell head" Text="What happens" />
+                                <Thumb Classes="col" Tag="Action" DragDelta="OnColumnDrag" DragCompleted="OnColumnDragDone" />
+                            </Panel>
+                        </Grid>
+
+                        <Border Grid.Row="2" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,0">
+                            <Panel>
+                                <TextBlock Classes="secondary" Text="{Binding EmptyText}" HorizontalAlignment="Center" Margin="0,40" IsVisible="{Binding !HasRows}" />
+                                <ListBox Classes="tree" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
+                                    <ListBox.DataTemplates>
+                                        <!-- Folder -->
+                                        <DataTemplate DataType="vm:FolderRow">
+                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="30" Background="Transparent" DoubleTapped="OnRowDoubleTapped">
+                                                <DockPanel Margin="{Binding Indent}" HorizontalSpacing="5" VerticalAlignment="Center">
+                                                    <Button Classes="arrow" Command="{Binding ToggleExpandCommand}" Foreground="{DynamicResource RpSecondary}" Padding="4,0,2,0">
+                                                        <Panel>
+                                                            <Path Classes="icon" Data="{StaticResource IconChevronDown}" Width="11" Height="11" IsVisible="{Binding IsExpanded}" />
+                                                            <Path Classes="icon" Data="{StaticResource IconChevronRight}" Width="11" Height="11" IsVisible="{Binding !IsExpanded}" />
+                                                        </Panel>
+                                                    </Button>
+                                                    <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding CanCheck}" IsThreeState="False" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,-2,0" />
+                                                    <Path Classes="icon" Data="{StaticResource IconFolder}" Width="15" Height="15" Stroke="{DynamicResource RpSecondary}" />
+                                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                </DockPanel>
+                                                <TextBlock Grid.Column="1" Classes="cell" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding SizeText}" FontWeight="SemiBold" />
+                                                <TextBlock Grid.Column="2" Classes="cell" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding AfterText}" Classes.secondary="True" />
+                                                <TextBlock Grid.Column="3" Classes="cell secondary" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" />
+                                                <Grid Grid.Column="4" ColumnDefinitions="Auto,*" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}">
+                                                    <ProgressBar Classes="row" Classes.done="{Binding ProgressDone}" Value="{Binding Percent}" Width="54" IsVisible="{Binding ShowProgress}" Margin="12,0,0,0" />
+                                                    <TextBlock Grid.Column="1" Classes="cell" Text="{Binding ActionText}" Padding="10,0"
+                                                               Classes.act-rewrite="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=rewrite}"
+                                                               Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}"
+                                                               Classes.act-done="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=done}"
+                                                               Classes.act-error="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=error}" />
+                                                </Grid>
+                                            </Grid>
+                                        </DataTemplate>
+                                        <!-- File -->
+                                        <DataTemplate DataType="vm:FileRow">
+                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="30" Background="Transparent" DoubleTapped="OnRowDoubleTapped">
+                                                <DockPanel Margin="{Binding Indent}" HorizontalSpacing="5" VerticalAlignment="Center">
+                                                    <Button Classes="arrow" Command="{Binding ToggleExpandCommand}" IsVisible="{Binding HasChildren}" Foreground="{DynamicResource RpSecondary}" Padding="4,0,2,0">
+                                                        <Panel>
+                                                            <Path Classes="icon" Data="{StaticResource IconChevronDown}" Width="11" Height="11" IsVisible="{Binding IsExpanded}" />
+                                                            <Path Classes="icon" Data="{StaticResource IconChevronRight}" Width="11" Height="11" IsVisible="{Binding !IsExpanded}" />
+                                                        </Panel>
+                                                    </Button>
+                                                    <Border Width="17" IsVisible="{Binding !HasChildren}" />
+                                                    <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding CanCheck}" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,-2,0" />
+                                                    <Path Classes="icon" Data="{StaticResource IconFilm}" Width="15" Height="15" Stroke="{DynamicResource RpMuted}" />
+                                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                </DockPanel>
+                                                <TextBlock Grid.Column="1" Classes="cell" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding SizeText}" />
+                                                <TextBlock Grid.Column="2" Classes="cell secondary" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding AfterText}" />
+                                                <TextBlock Grid.Column="3" Classes="cell secondary" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" />
+                                                <Grid Grid.Column="4" ColumnDefinitions="Auto,*" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}">
+                                                    <ProgressBar Classes="row" Classes.done="{Binding ProgressDone}" Value="{Binding Percent}" Width="54" IsVisible="{Binding ShowProgress}" Margin="12,0,0,0" />
+                                                    <TextBlock Grid.Column="1" Classes="cell" Text="{Binding ActionText}" Padding="10,0" ToolTip.Tip="{Binding ActionText}"
+                                                               Classes.act-rewrite="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=rewrite}"
+                                                               Classes.act-inplace="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=inplace}"
+                                                               Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}"
+                                                               Classes.act-done="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=done}"
+                                                               Classes.act-error="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=error}" />
+                                                </Grid>
+                                            </Grid>
+                                        </DataTemplate>
+                                        <!-- Track -->
+                                        <DataTemplate DataType="vm:TrackRow">
+                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="26" Background="Transparent">
+                                                <StackPanel Orientation="Horizontal" Margin="{Binding Indent}" Spacing="7" VerticalAlignment="Center">
+                                                    <Panel Width="14">
+                                                        <Path Classes="icon dim" Data="{StaticResource IconSpeaker}" Width="13" Height="13" IsVisible="{Binding IsAudio}" />
+                                                        <Path Classes="icon dim" Data="{StaticResource IconCaptions}" Width="13" Height="13" IsVisible="{Binding IsSubtitle}" />
+                                                        <Path Classes="icon dim" Data="{StaticResource IconFilm}" Width="13" Height="13" IsVisible="{Binding IsVideo}" />
+                                                    </Panel>
+                                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="12" Classes="secondary" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Classes="cell muted" FontSize="12" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding SizeText}" />
+                                                <Border Grid.Column="2" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" />
+                                                <TextBlock Grid.Column="3" Classes="cell" FontSize="12" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" ToolTip.Tip="{Binding TracksText}" />
+                                                <Panel Grid.Column="4" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}">
+                                                    <Button Classes="choice" Command="{Binding CycleCommand}" IsVisible="{Binding CanChange}" Padding="10,0" VerticalAlignment="Center"
+                                                            ToolTip.Tip="Click to change what happens to this track">
+                                                        <TextBlock Text="{Binding ActionText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                                   Classes.act-drop="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=drop}"
+                                                                   Classes.act-convert="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=convert}"
+                                                                   Classes.act-inplace="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=inplace}"
+                                                                   Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}" />
+                                                    </Button>
+                                                    <TextBlock Classes="cell" Text="{Binding ActionText}" FontSize="12" Padding="10,0" IsVisible="{Binding !CanChange}"
+                                                               Classes.act-drop="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=drop}"
+                                                               Classes.act-convert="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=convert}"
+                                                               Classes.act-inplace="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=inplace}"
+                                                               Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}" />
+                                                </Panel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.DataTemplates>
+                                </ListBox>
+                            </Panel>
+                        </Border>
+
+                        <!-- Detail panel: opens when a row is selected -->
+                        <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" Margin="10,0,0,0" Padding="12,10" Width="300"
+                                Background="{DynamicResource RpPanel}" CornerRadius="8" IsVisible="{Binding HasSelection}">
+                            <Panel>
+                                <Button Classes="arrow" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-6,0" ZIndex="1"
+                                        Foreground="{DynamicResource RpSecondary}" Command="{Binding ClearSelectionCommand}" ToolTip.Tip="Close">
+                                    <Path Classes="icon" Data="{StaticResource IconX}" Width="12" Height="12" />
+                                </Button>
+                                <ScrollViewer>
+                                    <StackPanel Spacing="8" DataContext="{Binding Selected}" x:DataType="vm:ResultRow" Margin="0,0,10,0">
+                                        <TextBlock Text="{Binding DetailTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Classes="muted" Text="{Binding DetailPath}" TextWrapping="Wrap" FontSize="11" />
+                                        <TextBlock Classes="label" Text="WHY" Margin="0,4,0,0" />
+                                        <TextBlock Text="{Binding DetailWhy}" TextWrapping="Wrap" />
+                                        <TextBlock Classes="label" Text="WHAT CHANGES" Margin="0,4,0,0" IsVisible="{Binding !IsFolder}" />
+                                        <ItemsControl ItemsSource="{Binding DetailChanges}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="x:String">
+                                                    <Grid ColumnDefinitions="14,*" Margin="0,1">
+                                                        <TextBlock Text="•" Classes="secondary" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" FontSize="12" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <StackPanel Spacing="4" Margin="0,4,0,0" IsVisible="{Binding TrackChoices.Count}">
+                                            <TextBlock Classes="label" Text="CHANGE WHAT HAPPENS" />
+                                            <ItemsControl ItemsSource="{Binding TrackChoices}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:TrackChoice">
+                                                        <Button Classes="tool" HorizontalAlignment="Stretch" Margin="0,2" Command="{Binding Command}" IsEnabled="{Binding !IsCurrent}">
+                                                            <TextBlock Text="{Binding Label}" />
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                        <TextBlock Classes="label" Text="RESULT" Margin="0,4,0,0" IsVisible="{Binding DetailResult, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        <TextBlock Text="{Binding DetailResult}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding DetailResult, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        <Button Classes="link" Content="Show in Explorer" Margin="0,6,0,0"
+                                                Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowInExplorerCommand}" CommandParameter="{Binding}" />
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Panel>
+                        </Border>
+                    </Grid>
+                </Panel>
+
+                <!-- Summary strip -->
+                <Border Grid.Row="4" Background="{DynamicResource RpPanel}" CornerRadius="6" Padding="10,6" Margin="0,8,0,0">
+                    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                        <Path Classes="icon" Data="{StaticResource IconShield}" Stroke="{DynamicResource RpSuccess}" Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="1" Classes="secondary" Text="{Binding OriginalsText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="2" Grid.RowSpan="2" Classes="link" Content="Open the run's report" Command="{Binding OpenReportCommand}" IsVisible="{Binding HasReport}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" IsVisible="{Binding HasResults}">
+                            <Run Text="{Binding SummaryText}" FontWeight="SemiBold" />
+                            <Run Text="  " />
+                            <Run Text="{Binding SummaryDetail}" />
+                        </TextBlock>
+                    </Grid>
+                </Border>
+
+                <!-- Activity -->
+                <TabControl Grid.Row="5" Margin="0,4,0,0" Padding="0">
+                    <TabItem Header="Activity" FontSize="13">
+                        <ListBox x:Name="ActivityList" ItemsSource="{Binding Activity}" Background="Transparent">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="Padding" Value="6,1" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                </Style>
+                            </ListBox.Styles>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Text="{Binding}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="12" TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </TabItem>
+                </TabControl>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>

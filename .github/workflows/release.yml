@@ -1,0 +1,59 @@
+# Makes a release when a version tag is pushed (for example: git tag v0.1.0 && git push origin v0.1.0).
+# The exe is built here, from the tagged source, with the same build.ps1 anyone can run. Each file gets a SHA-256
+# checksum and a GitHub build attestation (`gh attestation verify <file> --repo <owner>/<repo>`).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write       # create the release
+  id-token: write       # sign the build attestation
+  attestations: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Install MKVToolNix and FFmpeg (for the tests)
+        run: choco install mkvtoolnix ffmpeg -y --no-progress
+
+      - name: Check the tag matches the version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $version = $props.Project.PropertyGroup.Version
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} doesn't match the version in Directory.Build.props ($version)."
+          }
+
+      - name: Build (tests run first)
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Attest the build
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*/ReelPrep.exe
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = Get-ChildItem dist/*.zip | Select-Object -First 1
+          $fence = '`' * 3
+          $sums = (Get-Content dist/SHA256SUMS.txt -Raw).TrimEnd()
+          $notes = "Built by GitHub Actions from ${{ github.sha }}.`n`n" +
+                   "**Install:** unzip, run ``ReelPrep.exe``, then choose **Tools → Install ReelPrep on this PC** (optional: it also runs as it is, portable).`n`n" +
+                   "SHA-256:`n$fence`n$sums`n$fence`n"
+          gh release create "${{ github.ref_name }}" $zip.FullName dist/SHA256SUMS.txt --title "ReelPrep ${{ github.ref_name }}" --notes $notes

@@ -1,0 +1,55 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ReelPrep.App.ViewModels"
+        x:Class="ReelPrep.App.Views.KeptOriginalsWindow"
+        x:DataType="vm:KeptOriginalsViewModel"
+        Title="Kept originals"
+        Icon="/Assets/reelprep.ico"
+        Width="860" Height="580" MinWidth="620" MinHeight="380"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16,14">
+        <TextBlock DockPanel.Dock="Top" Classes="h" Text="Kept originals" />
+        <TextBlock DockPanel.Dock="Top" Classes="secondary" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,10">
+            <Run Text="The files that were replaced, kept in .reelprep\originals next to your videos (Plex doesn't see them)." />
+            <Run Text="{Binding RetentionText}" />
+        </TextBlock>
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding TotalText}" FontWeight="SemiBold" />
+                <TextBlock Classes="secondary" FontSize="12" Text="{Binding Message}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0">
+                <Button Classes="tool" Content="Put back ticked" Command="{Binding RestoreSelectedCommand}" IsEnabled="{Binding HasRows}"
+                        ToolTip.Tip="Puts the original back in place; the file that replaced it is kept here instead" />
+                <Button Classes="tool" Content="Delete ticked" Command="{Binding DeleteSelectedCommand}" IsEnabled="{Binding HasRows}" />
+                <Button Classes="primary" Command="{Binding DeleteAllCommand}" IsEnabled="{Binding HasRows}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Classes="icon" Data="{StaticResource IconTrash}" Stroke="{DynamicResource RpOnAccent}" />
+                        <TextBlock Text="Delete all" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="tool" Content="Close" IsCancel="True" Click="OnClose" />
+            </StackPanel>
+        </Grid>
+        <Border BorderBrush="{DynamicResource RpBorder}" BorderThickness="1" CornerRadius="8">
+            <Panel>
+                <TextBlock Classes="secondary" Text="Nothing kept: every replaced original has been deleted." HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasRows}" />
+                <ListBox ItemsSource="{Binding Rows}" Background="Transparent">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:KeptRow">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                                <CheckBox IsChecked="{Binding IsChecked}" MinWidth="0" Padding="0" Margin="0,0,8,0" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="muted" FontSize="11" Text="{Binding Where}" TextTrimming="PrefixCharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Classes="secondary" Text="{Binding Day}" Width="70" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="{Binding Size}" Width="90" TextAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Panel>
+        </Border>
+    </DockPanel>
+</Window>

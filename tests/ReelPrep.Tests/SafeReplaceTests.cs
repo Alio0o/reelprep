@@ -1,0 +1,138 @@
+using ReelPrep.Core;
+using ReelPrep.Core.Media;
+using ReelPrep.Core.Run;
+
+namespace ReelPrep.Tests;
+
+/// <summary>The swap and its recovery after a crash at each step, on plain files.</summary>
+public sealed class SafeReplaceTests : IDisposable
+{
+    private readonly string _root = Path.Join(Path.GetTempPath(), "reelprep-swap-" + Guid.NewGuid().ToString("N")[..8]);
+
+    public SafeReplaceTests() => Directory.CreateDirectory(Path.Join(_root, "Movies"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, true); } catch (Exception) { }
+    }
+
+    private string Make(string rel, string text)
+    {
+        var p = Path.Join(_root, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, text);
+        return p;
+    }
+
+    [Fact]
+    public void Swap_keeps_the_original_and_its_date()
+    {
+        var original = Make(@"Movies\A.mkv", "old");
+        var when = new DateTime(2020, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(original, when);
+        File.SetAttributes(original, FileAttributes.ReadOnly);
+        var temp = SafeReplace.TempPath(original);
+        File.WriteAllText(temp, "new");
+
+        var kept = SafeReplace.Swap(_root, original, temp, original, keepOriginal: true, new DateTime(2026, 12, 12));
+
+        Assert.Equal("new", File.ReadAllText(original));
+        Assert.Equal(when, File.GetLastWriteTimeUtc(original));
+        Assert.True(File.GetAttributes(original).HasFlag(FileAttributes.ReadOnly));
+        Assert.Equal(Path.Join(_root, @".reelprep\originals\2026-12-12\Movies\A.mkv"), kept);
+        Assert.Equal("old", File.ReadAllText(kept!));
+        Assert.False(File.Exists(temp));
+        File.SetAttributes(original, FileAttributes.Normal);
+        File.SetAttributes(kept!, FileAttributes.Normal);
+    }
+
+    [Fact]
+    public void Swap_without_keeping_deletes_the_original()
+    {
+        var original = Make(@"Movies\B.mp4", "old");
+        var final = Path.ChangeExtension(original, ".mkv");
+        var temp = SafeReplace.TempPath(final);
+        File.WriteAllText(temp, "new");
+        Assert.Null(SafeReplace.Swap(_root, original, temp, final, keepOriginal: false, DateTime.Now));
+        Assert.False(File.Exists(original));
+        Assert.Equal("new", File.ReadAllText(final));
+        Assert.Empty(Directory.EnumerateFiles(Path.Join(_root, "Movies"), "*" + Paths.OldSuffix, new EnumerationOptions { AttributesToSkip = 0 }));
+    }
+
+    private void Journal(string step, string original, string temp, string final, string aside, bool keep)
+    {
+        Paths.EnsureMetaDir(_root);
+        File.AppendAllLines(SafeReplace.JournalPath(_root),
+            [System.Text.Json.JsonSerializer.Serialize(new SafeReplace.Entry(step, original, temp, final, aside, keep, DateTime.Now))]);
+    }
+
+    [Fact]
+    public void Crash_after_the_original_moved_finishes_the_swap()
+    {
+        var original = Path.Join(_root, @"Movies\C.mkv");
+        var temp = SafeReplace.TempPath(original);
+        var aside = Make(@".reelprep\originals\2026-12-12\Movies\C.mkv", "old");
+        File.WriteAllText(temp, "new");
+        Journal("aside", original, temp, original, aside, keep: true);
+
+        var notes = SafeReplace.Recover(_root);
+        Assert.Contains(notes, n => n.Contains("Finished"));
+        Assert.Equal("new", File.ReadAllText(original));
+        Assert.Equal("old", File.ReadAllText(aside));
+        Assert.False(File.Exists(SafeReplace.JournalPath(_root)));
+    }
+
+    [Fact]
+    public void Crash_with_no_new_file_puts_the_original_back()
+    {
+        var original = Path.Join(_root, @"Movies\D.mkv");
+        var aside = Make(@"Movies\.D.mkv" + Paths.OldSuffix, "old");
+        Journal("aside", original, SafeReplace.TempPath(original), original, aside, keep: false);
+        SafeReplace.Recover(_root);
+        Assert.Equal("old", File.ReadAllText(original));
+        Assert.False(File.Exists(aside));
+    }
+
+    [Fact]
+    public void Crash_after_the_rename_only_tidies_up()
+    {
+        var original = Make(@"Movies\E.mkv", "new");
+        var aside = Make(@"Movies\.E.mkv" + Paths.OldSuffix, "old");
+        Journal("aside", original, SafeReplace.TempPath(original), original, aside, keep: false);
+        SafeReplace.Recover(_root);
+        Assert.Equal("new", File.ReadAllText(original));
+        Assert.False(File.Exists(aside));
+    }
+
+    [Fact]
+    public void Old_kept_originals_are_purged_by_age()
+    {
+        Make(@".reelprep\originals\2026-11-01\Movies\Old.mkv", "x");
+        Make(@".reelprep\originals\2026-12-10\Movies\New.mkv", "x");
+        Assert.Equal(1, Originals.Delete(_root, olderThanDays: 14, now: new DateTime(2026, 12, 12)));
+        Assert.Equal("New.mkv", Assert.Single(Originals.List(_root)).Name);
+    }
+
+    [Theory]
+    [InlineData("eng", null, null, "eng")]
+    [InlineData("und", "en-US", null, "eng")]
+    [InlineData("ben", null, "Bengali", "ben")]
+    [InlineData("und", null, "English Stereo", "eng")]
+    [InlineData("und", null, "Paramount Presents", "und")]
+    [InlineData("und", null, "Bengali", "ben")]
+    [InlineData("und", null, "Spanish (Latin America)", "spa")]
+    public void Language_trusts_the_tag_then_whole_words(string lang, string? ietf, string? name, string expected)
+    {
+        var t = new Track { Id = 1, TypeIndex = 0, Type = TrackType.Audio, Codec = "AAC", Language = lang, LanguageIetf = ietf, Name = name };
+        Assert.Equal(expected, Language.Identify(t).Code);
+    }
+
+    [Theory]
+    [InlineData("DTS-HD MA 7.1", true)]
+    [InlineData("English DD 5.1 - GROUP", true)]
+    [InlineData("TrueHD Atmos", true)]
+    [InlineData("Commentary", false)]
+    [InlineData("Director's commentary", false)]
+    public void Stale_audio_titles_are_spotted(string title, bool stale) =>
+        Assert.Equal(stale, Core.Tasks.AudioConverterTask.StaleTitle(title));
+}

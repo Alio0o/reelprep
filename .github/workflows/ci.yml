@@ -1,0 +1,30 @@
+# Builds and tests every push and pull request. The tests make small videos with ffmpeg and run the real tools on
+# them, so MKVToolNix and FFmpeg are installed first.
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Install MKVToolNix and FFmpeg
+        run: choco install mkvtoolnix ffmpeg -y --no-progress
+
+      - name: Build
+        run: dotnet build ReelPrep.slnx -c Release
+
+      - name: Test
+        run: dotnet test tests/ReelPrep.Tests/ReelPrep.Tests.csproj -c Release --no-build

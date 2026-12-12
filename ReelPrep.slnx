@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ReelPrep.App/ReelPrep.App.csproj" />
+    <Project Path="src/ReelPrep.Core/ReelPrep.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ReelPrep.Tests/ReelPrep.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/ReelPrep.Screens/ReelPrep.Screens.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,59 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ReelPrep.App.ViewModels"
+        x:Class="ReelPrep.App.Views.FolderPickerWindow"
+        x:DataType="vm:FolderPickerViewModel"
+        Title="Choose a folder"
+        Icon="/Assets/reelprep.ico"
+        Width="680" Height="640" MinWidth="520" MinHeight="440"
+        WindowStartupLocation="CenterOwner">
+
+    <Window.Styles>
+        <Style Selector="TreeViewItem" x:DataType="vm:LocationNode">
+            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+            <Setter Property="MinHeight" Value="28" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="14,12">
+        <TextBlock DockPanel.Dock="Top" Classes="h" Text="Which folder holds the videos?" Margin="2,0,0,4" />
+        <TextBlock DockPanel.Dock="Top" Classes="secondary" FontSize="12" TextWrapping="Wrap" Margin="2,0,0,8"
+                   Text="Everything inside it is included, subfolders too. A drive, a USB disk, or a shared folder on your NAS." />
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+            <TextBox Text="{Binding NewPath}" PlaceholderText="D:\Movies or \\server\share\Movies" KeyDown="OnPathKeyDown" />
+            <Button Grid.Column="1" Classes="tool" Content="Go" Command="{Binding GoCommand}" Margin="6,0,0,0" />
+        </Grid>
+        <TextBlock DockPanel.Dock="Top" Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="{Binding Info}" IsVisible="{Binding HasInfo}" Margin="2,0,0,4" />
+
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+            <TextBlock FontSize="12" VerticalAlignment="Center" TextTrimming="PrefixCharacterEllipsis">
+                <Run Text="Chosen: " Foreground="{DynamicResource RpMuted}" /><Run Text="{Binding Path}" FontWeight="SemiBold" />
+            </TextBlock>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0">
+                <Button Classes="tool" Content="Cancel" IsCancel="True" Click="OnCancel" />
+                <Button Classes="primary" Content="Use this folder" IsDefault="True" IsEnabled="{Binding CanApply}" Click="OnApply" />
+            </StackPanel>
+        </Grid>
+
+        <Border BorderBrush="{DynamicResource RpBorder}" BorderThickness="1" CornerRadius="8" Padding="4">
+            <TreeView ItemsSource="{Binding Locations}" SelectedItem="{Binding Selected}" DoubleTapped="OnDoubleTapped">
+                <TreeView.ItemTemplate>
+                    <TreeDataTemplate ItemsSource="{Binding Children}" x:DataType="vm:LocationNode">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Panel Width="16" VerticalAlignment="Center">
+                                <Path Classes="icon accent" Data="{StaticResource IconDesktop}" Width="15" Height="15" IsVisible="{Binding IsDrive}" />
+                                <Path Classes="icon accent" Data="{StaticResource IconDownload}" Width="15" Height="15" IsVisible="{Binding IsRemovable}" />
+                                <Path Classes="icon accent" Data="{StaticResource IconServer}" Width="15" Height="15" IsVisible="{Binding IsServer}" />
+                                <Path Classes="icon dim" Data="{StaticResource IconFolder}" Width="15" Height="15" IsVisible="{Binding IsFolder}" />
+                            </Panel>
+                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                       FontWeight="{Binding IsGroup, Converter={x:Static vm:Converters.Bold}}"
+                                       Classes.muted="{Binding IsMessage}" />
+                            <TextBlock Text="{Binding Subtitle}" Classes="muted" FontSize="11" VerticalAlignment="Center" IsVisible="{Binding HasSubtitle}" />
+                        </StackPanel>
+                    </TreeDataTemplate>
+                </TreeView.ItemTemplate>
+            </TreeView>
+        </Border>
+    </DockPanel>
+</Window>

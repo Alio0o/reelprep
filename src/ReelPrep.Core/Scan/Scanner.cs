@@ -1,0 +1,90 @@
+namespace ReelPrep.Core.Scan;
+
+public sealed record ScannedFile(string Path, string Rel, long Size, DateTime ModifiedUtc);
+
+public sealed record ScanProgress(int Folders, int Files, long Bytes, string CurrentFolder, bool Finished);
+
+public sealed class ScanResult
+{
+    public List<ScannedFile> Files { get; } = [];
+    /// <summary>Partial files left by a run that was stopped or crashed.</summary>
+    public List<string> Partials { get; } = [];
+    /// <summary>Folders the old PowerShell scripts made (skipped, but worth mentioning).</summary>
+    public List<string> OldScriptFolders { get; } = [];
+    public List<string> Errors { get; } = [];
+}
+
+/// <summary>Lists the video files under a folder (all levels), skipping ReelPrep's and the old scripts' working folders,
+/// NAS system folders and Mac "._" files.</summary>
+public static class Scanner
+{
+    public static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".ts", ".m2ts", ".mts", ".webm", ".mpg", ".mpeg", ".vob", ".flv", ".ogm",
+        ".wmv", ".asf", ".divx", ".3gp", ".rm", ".rmvb", ".mk3d",
+    };
+
+    private static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        Paths.MetaDirName, "@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", ".Trash-1000", ".AppleDouble",
+        "Plex Versions", ".grab",
+    };
+
+    private static readonly string[] OldScriptFolderNames = ["Processed_LightCleaned", "Processed_AudioConverted", "_Light_Clean_Report", "Plex_Audio_Reports"];
+
+    public static bool IsOldScriptFolder(string name) =>
+        OldScriptFolderNames.Any(n => name.Equals(n, StringComparison.OrdinalIgnoreCase) || name.StartsWith(n + "_", StringComparison.OrdinalIgnoreCase));
+
+    public static ScanResult Scan(string root, Action<ScanProgress>? progress = null, CancellationToken ct = default)
+    {
+        var result = new ScanResult();
+        int folders = 0;
+        long bytes = 0;
+        var last = DateTime.MinValue;
+        var stack = new Stack<string>();
+        stack.Push(root);
+        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System, RecurseSubdirectories = false };
+        // Hidden folders are skipped (thumbnails, sync tools, our own .reelprep); hidden files are still looked at,
+        // because the unfinished files a crash can leave behind are hidden.
+        var folderOptions = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden, RecurseSubdirectories = false };
+        while (stack.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            var dir = stack.Pop();
+            folders++;
+            try
+            {
+                foreach (var sub in Directory.EnumerateDirectories(dir, "*", folderOptions).OrderByDescending(d => d, Paths.Cmp))
+                {
+                    var name = Path.GetFileName(sub);
+                    if (SkippedFolders.Contains(name)) continue;
+                    if (IsOldScriptFolder(name)) { result.OldScriptFolders.Add(sub); continue; }
+                    stack.Push(sub);
+                }
+                foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", options).OrderBy(f => f.Name, Paths.Cmp))
+                {
+                    if (f.Name.EndsWith(Paths.PartialSuffix, StringComparison.OrdinalIgnoreCase)) { result.Partials.Add(f.FullName); continue; }
+                    if (f.Name.StartsWith("._", StringComparison.Ordinal)) continue;
+                    if (f.Name.EndsWith(Paths.OldSuffix, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!VideoExtensions.Contains(f.Extension)) continue;
+                    // The old scripts' temporary files.
+                    if (f.Name.StartsWith('.') && (f.Name.EndsWith(".tmp.mkv", StringComparison.OrdinalIgnoreCase) || f.Name.EndsWith(".audio-converting.mkv", StringComparison.OrdinalIgnoreCase))) continue;
+                    result.Files.Add(new ScannedFile(f.FullName, Path.GetRelativePath(root, f.FullName), f.Length, f.LastWriteTimeUtc));
+                    bytes += f.Length;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                result.Errors.Add($"{dir}: {ex.Message}");
+            }
+            if (progress != null && (DateTime.UtcNow - last).TotalMilliseconds > 100)
+            {
+                last = DateTime.UtcNow;
+                progress(new ScanProgress(folders, result.Files.Count, bytes, Path.GetRelativePath(root, dir) is "." ? "" : Path.GetRelativePath(root, dir), false));
+            }
+        }
+        result.Files.Sort((a, b) => Paths.Cmp.Compare(a.Rel, b.Rel));
+        progress?.Invoke(new ScanProgress(folders, result.Files.Count, bytes, "", true));
+        return result;
+    }
+}

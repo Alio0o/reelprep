@@ -1,0 +1,13 @@
+<Project>
+  <!-- Shared by every project. The version here is the one release builds carry. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Authors>ReelPrep contributors</Authors>
+    <Product>ReelPrep</Product>
+    <Copyright>Copyright (c) 2026 ReelPrep contributors</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildThisFileDirectory)=/src/</PathMap>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+</Project>
