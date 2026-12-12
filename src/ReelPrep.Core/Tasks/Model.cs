@@ -79,6 +79,9 @@ public sealed class FilePlan
     /// <summary>New container title; null: unchanged.</summary>
     public string? NewTitle { get; init; }
     public bool RemoveTags { get; init; }
+    /// <summary>Whether the result has tags, when the task knows it differs from the input (null: unchanged, or <see cref="RemoveTags"/>).
+    /// Lets a later step in a chain be planned right.</summary>
+    public bool? TagsAfter { get; init; }
     /// <summary>Where the result ends up (differs from Path when the format changes: .mp4 → .mkv).</summary>
     public required string OutputPath { get; init; }
     public long Size { get; init; }
@@ -86,11 +89,25 @@ public sealed class FilePlan
     /// <summary>Things worth knowing that don't stop the file (an existing .mkv, an unknown bitrate…).</summary>
     public List<string> Notes { get; init; } = [];
 
+    /// <summary>A chain of tasks: each step's own plan, in order (empty for a single task).</summary>
+    public IReadOnlyList<FilePlan> Stages { get; init; } = [];
+    /// <summary>A chain: each step's probe of the file as it was analyzed, to plan again when a choice changes.</summary>
+    public IReadOnlyList<MediaInfo?> StageSources { get; init; } = [];
+    public IReadOnlyList<string> StageNames { get; init; } = [];
+    public bool IsChain => Stages.Count > 0;
+
     public bool ChangesSomething => Action is FileAction.InPlace or FileAction.Rewrite;
 
     /// <summary>The list of changes, for the detail panel and the report.</summary>
     public IEnumerable<string> Changes()
     {
+        if (IsChain)
+        {
+            for (int i = 0; i < Stages.Count; i++)
+                if (Stages[i].ChangesSomething)
+                    foreach (var c in Stages[i].Changes()) yield return $"{StageNames[i]}: {c}";
+            yield break;
+        }
         if (NewTitle != null) yield return NewTitle.Length == 0 ? "Clear the title" : $"Title “{NewTitle}”";
         if (RemoveTags) yield return "Remove tags (release notes, encoder names, statistics)";
         if (!Path.Equals(OutputPath, StringComparison.OrdinalIgnoreCase))

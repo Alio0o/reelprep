@@ -22,7 +22,8 @@ public sealed partial class MainWindowViewModel
     // Run
     private List<FileRow> _runFiles = [];
     private FileRow? _runCurrent;
-    private string _runStage = "";
+    private string _runStage = "", _runStepText = "";
+    private int _runStep;
     private double _runPercent;
     private long _weightDone, _weightTotal, _dataDone, _dataTotal;
     private int _filesDone, _filesFailed;
@@ -133,7 +134,7 @@ public sealed partial class MainWindowViewModel
             _filesDone = _filesFailed = 0;
             _runStart = DateTime.Now;
         }
-        ProgressTitle = $"Running the {Task.Name.ToLowerInvariant()}";
+        ProgressTitle = $"Running the {Results?.Chain.Name.ToLowerInvariant()}";
         Tick();
         StartTimer();
     }
@@ -145,6 +146,8 @@ public sealed partial class MainWindowViewModel
             _runCurrent = row;
             _runStage = "Starting";
             _runPercent = 0;
+            _runStep = 0;
+            _runStepText = "";
         }
         row.SetProgress("Starting", 0);
         Results?.RefreshParents(row);
@@ -167,6 +170,20 @@ public sealed partial class MainWindowViewModel
             row.SetProgress(stage, percent);
             Results?.RefreshParents(row);
         }, DispatcherPriority.Background);
+    }
+
+    /// <summary>From the runner (any thread): a chain moved on to its next step.</summary>
+    private void OnStepStarted(FilePlan plan, int step, string name)
+    {
+        FileRow? row;
+        lock (_gate)
+        {
+            row = _runCurrent;
+            if (row == null || row.Plan != plan) return;
+            _runStep = step;
+            _runStepText = name;
+        }
+        Dispatcher.UIThread.Post(() => row.SetStep(name), DispatcherPriority.Background);
     }
 
     private void FileFinished(FileRow row, FileResult result)
@@ -219,11 +236,24 @@ public sealed partial class MainWindowViewModel
         ProgressPercentText = scanning ? "" : $"{ReadValue:0}%";
     }
 
+    /// <summary>How far the current file is (0–1). A chain counts each of its steps as an equal share.</summary>
+    private double FileFraction()
+    {
+        int steps = Math.Max(1, Results?.Chain.Steps.Count ?? 1);
+        double inStep = _runStage switch
+        {
+            "Writing" or "Editing the header" or "Copying" => _runPercent / 100.0,
+            "Checking" => 1,
+            "Reading through" or "Replacing" or "Done" => -1, // after the last step
+            _ => 0,
+        };
+        return inStep < 0 ? 0.98 : Math.Min(0.98, (_runStep + inStep) / steps);
+    }
+
     private void TickRun()
     {
         var cur = _runCurrent;
-        double curWeight = cur == null ? 0 : cur.Weight * _runPercent / 100.0;
-        if (cur != null && _runStage is "Checking" or "Replacing" or "Reading through") curWeight = cur.Weight * 0.98;
+        double curWeight = cur == null ? 0 : cur.Weight * FileFraction();
         double overall = _weightTotal == 0 ? 0 : 100.0 * (_weightDone + curWeight) / _weightTotal;
         ProgressValue = Math.Min(100, overall);
         ProgressPercentText = $"{ProgressValue:0}%";
@@ -231,8 +261,7 @@ public sealed partial class MainWindowViewModel
 
         int finished = _runFiles.Count(f => f.Status is RowStatus.Done or RowStatus.Failed or RowStatus.Stopped or RowStatus.Skipped);
         FilesText = $"{finished:N0} of {_runFiles.Count:N0}" + (_filesFailed > 0 ? $" · {_filesFailed} failed" : "");
-        long data = _dataDone + (cur != null && cur.Plan.Action == FileAction.Rewrite && _runStage == "Writing" ? (long)(cur.Plan.Size * _runPercent / 100) : 0);
-        if (cur != null && cur.Plan.Action == FileAction.Rewrite && _runStage is "Checking" or "Reading through" or "Replacing") data = _dataDone + cur.Plan.Size;
+        long data = _dataDone + (cur != null && cur.Plan.Action == FileAction.Rewrite && _runStage is "Writing" or "Checking" or "Reading through" or "Replacing" ? (long)(cur.Plan.Size * FileFraction()) : 0);
         DataText = _dataTotal == 0 ? "header edits only" : $"{Format.Size(data)} of {Format.Size(_dataTotal)}";
         var elapsed = DateTime.Now - _runStart;
         if (data > 0 && elapsed.TotalSeconds > 2)
@@ -248,7 +277,7 @@ public sealed partial class MainWindowViewModel
             EtaText = Format.Duration(elapsed) + " so far";
         }
         CurrentFileText = cur == null ? "" : Core.Paths.Relative(Results?.RootPath ?? "", cur.Plan.Path);
-        CurrentStageText = cur == null ? "" : _runStage switch
+        CurrentStageText = cur == null ? "" : (_runStepText.Length > 0 ? _runStepText + ": " : "") + _runStage switch
         {
             "Writing" => cur.Plan.Action == FileAction.Rewrite ? $"Writing the new file · {_runPercent:0}%" : "Writing",
             "Reading through" => $"Reading the new file through · {_runPercent:0}%",

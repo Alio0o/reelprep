@@ -36,6 +36,21 @@
             <Setter Property="Background" Value="{DynamicResource RpSelected}" />
             <Setter Property="Foreground" Value="{DynamicResource RpText}" />
         </Style>
+        <Style Selector="Border.task">
+            <Setter Property="Padding" Value="8,7,4,7" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.task.chosen">
+            <Setter Property="Background" Value="{DynamicResource RpSelected}" />
+        </Style>
+        <Style Selector="Border.step">
+            <Setter Property="Background" Value="{DynamicResource RpAccent}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
         <Style Selector="Border.card">
             <Setter Property="Background" Value="{DynamicResource RpWindow}" />
             <Setter Property="BorderBrush" Value="{DynamicResource RpBorder}" />
@@ -219,24 +234,46 @@
                             <TextBlock Classes="muted" Text="Video library tidy-up" FontSize="11" />
                         </StackPanel>
                     </StackPanel>
-                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Tasks" Margin="8,0,0,6" />
-                    <ListBox DockPanel.Dock="Top" Classes="side" ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}"
-                             Background="Transparent" IsEnabled="{Binding !IsBusy}">
-                        <ListBox.ItemTemplate>
+                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Tasks: tick one or more" Margin="8,0,0,6" />
+                    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Tasks}" IsEnabled="{Binding !IsBusy}">
+                        <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:TaskCard">
-                                <Grid ColumnDefinitions="Auto,*">
-                                    <Panel Width="18" Margin="0,2,9,0" VerticalAlignment="Top">
-                                        <Path Classes="icon accent" Data="{StaticResource IconBroom}" IsVisible="{Binding IsCleaner}" />
-                                        <Path Classes="icon accent" Data="{StaticResource IconSpeaker}" IsVisible="{Binding IsAudio}" />
-                                    </Panel>
-                                    <StackPanel Grid.Column="1" Spacing="1">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                        <TextBlock Classes="muted" Text="{Binding Description}" FontSize="11" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Grid>
+                                <Border Classes="task" Classes.chosen="{Binding IsChosen}">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <CheckBox IsChecked="{Binding IsChosen}" VerticalAlignment="Top" Padding="8,0,0,0"
+                                                  ToolTip.Tip="Ticked tasks run on each file, one after the other, in the order listed">
+                                            <Grid ColumnDefinitions="Auto,*">
+                                                <Panel Width="18" Margin="0,2,8,0" VerticalAlignment="Top">
+                                                    <Path Classes="icon accent" Data="{StaticResource IconBroom}" IsVisible="{Binding IsCleaner}" />
+                                                    <Path Classes="icon accent" Data="{StaticResource IconSpeaker}" IsVisible="{Binding IsAudio}" />
+                                                </Panel>
+                                                <StackPanel Grid.Column="1" Spacing="1">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                        <Border Classes="step" IsVisible="{Binding StepText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                            <TextBlock Text="{Binding StepText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource RpOnAccent}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Classes="muted" Text="{Binding Description}" FontSize="11" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </CheckBox>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Top" Margin="2,0,0,0"
+                                                    IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsChain}">
+                                            <Button Classes="arrow" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" Padding="3" ToolTip.Tip="Run earlier">
+                                                <Path Classes="icon" Data="{StaticResource IconChevronUp}" Width="12" Height="12" />
+                                            </Button>
+                                            <Button Classes="arrow" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" Padding="3" ToolTip.Tip="Run later">
+                                                <Path Classes="icon" Data="{StaticResource IconChevronDown}" Width="12" Height="12" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
                             </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="8,6,4,0" IsVisible="{Binding IsChain}"
+                               Text="Each file goes through the ticked tasks in this order; the original is replaced once, at the end." />
                     <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Recent folders" Margin="8,16,0,6" />
                     <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="4,8,4,0">
                         <Button Classes="link" Content="Choose a folder…" Command="{Binding ChooseFolderCommand}" />
@@ -278,6 +315,8 @@
                 <!-- Task options (hidden while busy, when the progress card takes its place) -->
                 <Border Grid.Row="1" Classes="panel" Margin="0,0,0,8" IsVisible="{Binding !IsBusy}">
                     <Grid ColumnDefinitions="*,24,Auto">
+                        <!-- The options of every ticked task -->
+                        <StackPanel Spacing="14">
                         <!-- Light cleaner -->
                         <StackPanel Spacing="6" IsVisible="{Binding IsCleaner}">
                             <TextBlock Classes="label" Text="LIGHT CLEANER" />
@@ -308,6 +347,7 @@
                             <CheckBox Content="Copy tracks that are already in the target format (no second encode)" IsChecked="{Binding SkipCompatible}" />
                         </StackPanel>
 
+                        </StackPanel>
                         <Border Grid.Column="1" Width="1" Background="{DynamicResource RpBorder}" HorizontalAlignment="Center" />
 
                         <!-- Originals and checking: per run -->
@@ -392,7 +432,7 @@
 
                 <!-- Before the first analyze -->
                 <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14" IsVisible="{Binding ShowEmptyState}">
-                    <TextBlock Classes="h" Text="{Binding SelectedTask.Name}" HorizontalAlignment="Center" />
+                    <TextBlock Classes="h" Text="{Binding ChainName}" HorizontalAlignment="Center" />
                     <StackPanel Spacing="8">
                         <TextBlock Classes="secondary" FontSize="15" Text="1.  Choose a folder: a drive, a USB disk or a NAS share" />
                         <TextBlock Classes="secondary" FontSize="15" Text="2.  Press Analyze (F5). Nothing is changed yet" />
@@ -504,6 +544,23 @@
                                                                Classes.act-done="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=done}"
                                                                Classes.act-error="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=error}" />
                                                 </Grid>
+                                            </Grid>
+                                        </DataTemplate>
+                                        <!-- A step of a chain, above its tracks -->
+                                        <DataTemplate DataType="vm:StageRow">
+                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="26" Background="Transparent">
+                                                <StackPanel Orientation="Horizontal" Margin="{Binding Indent}" Spacing="7" VerticalAlignment="Center">
+                                                    <Path Classes="icon dim" Data="{StaticResource IconArrowRight}" Width="13" Height="13" />
+                                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" />
+                                                <TextBlock Grid.Column="2" Classes="cell secondary" FontSize="12" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding AfterText}" />
+                                                <TextBlock Grid.Column="3" Classes="cell muted" FontSize="12" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" />
+                                                <TextBlock Grid.Column="4" Classes="cell" FontSize="12" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding ActionText}" Padding="10,0" ToolTip.Tip="{Binding ActionText}"
+                                                           Classes.act-rewrite="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=rewrite}"
+                                                           Classes.act-inplace="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=inplace}"
+                                                           Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}"
+                                                           Classes.act-error="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=error}" />
                                             </Grid>
                                         </DataTemplate>
                                         <!-- Track -->

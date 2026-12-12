@@ -58,7 +58,7 @@ internal static class Program
         vm.Activity.Clear(); // the tool lines show where they are installed on this PC
 
         // 0. Empty state.
-        vm.SelectedTask = vm.Tasks.First(t => t.Task is LightCleanerTask);
+        vm.ChooseTasks(typeof(LightCleanerTask));
         Save(window, outDir, "0-start");
 
         // 1. Cleaner analyzed, a file selected and opened to its tracks.
@@ -72,11 +72,11 @@ internal static class Program
         Save(window, outDir, "1-cleaner-analyzed");
 
         // 2. A track selected, with its choices.
-        results.Selected = multi.Tracks.First(t => t.Change.Track.Type == Core.Media.TrackType.Audio && t.Change.Action == TrackAction.Drop);
+        results.Selected = multi.Tracks.OfType<TrackRow>().First(t => t.Change.Track.Type == Core.Media.TrackType.Audio && t.Change.Action == TrackAction.Drop);
         Save(window, outDir, "2-track-choice");
 
         // 3. Audio converter analyzed.
-        vm.SelectedTask = vm.Tasks.First(t => t.Task is AudioConverterTask);
+        vm.ChooseTasks(typeof(AudioConverterTask));
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         var audio = vm.Results!;
         var surround = audio.Files.FirstOrDefault(f => f.Name.StartsWith("Surround Mix"));
@@ -88,7 +88,7 @@ internal static class Program
         Save(window, outDir, "3-audio-analyzed");
 
         // 4. Cleaner running: caught while a file is being written.
-        vm.SelectedTask = vm.Tasks.First(t => t.Task is LightCleanerTask);
+        vm.ChooseTasks(typeof(LightCleanerTask));
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         vm.Results!.Filter = ResultFilter.Changes;
         vm.Results.ExpandAllCommand.Execute(null);
@@ -107,6 +107,35 @@ internal static class Program
         // 5. Finished.
         vm.Results.Filter = ResultFilter.All;
         Save(window, outDir, "5-done");
+
+        // 9–11. Two tasks in one go, on a fresh copy: audio converter, then light cleaner.
+        var media2 = Path.Join(outDir, "demo-media-chain");
+        if (Directory.Exists(media2)) DeleteTree(media2);
+        CopyTree(Path.GetFullPath(args[1]), media2);
+        vm.ChooseTasks(typeof(AudioConverterTask), typeof(LightCleanerTask));
+        vm.UseFolder(media2);
+        Wait(vm.AnalyzeCommand.ExecuteAsync(null));
+        var chain = vm.Results!;
+        chain.Filter = ResultFilter.Changes;
+        var multi2 = chain.Files.First(f => f.Name.StartsWith("Multi Language"));
+        multi2.IsExpanded = true;
+        chain.Selected = multi2.Tracks.OfType<StageRow>().Last();
+        Save(window, outDir, "9-chain-analyzed");
+
+        var run2 = vm.RunTaskCommand.ExecuteAsync(null);
+        started = DateTime.Now;
+        while (!run2.IsCompleted && DateTime.Now - started < TimeSpan.FromSeconds(60))
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (chain.Files.Count(f => f.Status == RowStatus.Done) >= 2 && chain.Files.Any(f => f.Status == RowStatus.Working && f.StepText.StartsWith("Step 2"))) break;
+            Thread.Sleep(2);
+        }
+        vm.Tick();
+        Save(window, outDir, "10-chain-running");
+        Wait(run2);
+        chain.Filter = ResultFilter.All;
+        chain.Selected = chain.Files.First(f => f.Name.StartsWith("Multi Language"));
+        Save(window, outDir, "11-chain-done");
 
         // 6. Dialogs.
         var tools = new ToolsWindow(new ToolsViewModel(vm.Tools, vm.Settings)) { Width = 720, Height = 600 };

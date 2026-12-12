@@ -189,17 +189,22 @@ public sealed partial class FolderRow : ResultRow
 
 public sealed partial class FileRow : ResultRow
 {
-    private readonly Dictionary<int, TrackAction> _overrides = [];
+    // The user's track choices, per step of the chain (one entry for a single task).
+    private readonly List<Dictionary<int, TrackAction>> _overrides;
 
     public FileRow(ResultsViewModel owner, FolderRow parent, FilePlan plan) : base(owner, parent, System.IO.Path.GetFileName(plan.Path))
     {
         Plan = plan;
+        _overrides = Enumerable.Range(0, Math.Max(1, plan.Stages.Count)).Select(_ => new Dictionary<int, TrackAction>()).ToList();
         Included = plan.ChangesSomething;
         BuildTracks();
     }
 
     public FilePlan Plan { get; private set; }
-    public List<TrackRow> Tracks { get; } = [];
+    /// <summary>Track rows; for a chain, each step's heading row followed by its tracks.</summary>
+    public List<ResultRow> Tracks { get; } = [];
+    /// <summary>While running a chain: "Step 2 of 2 · Light cleaner".</summary>
+    public string StepText { get; private set; } = "";
     public bool Included { get; private set; }
 
     public override bool IsFile => true;
@@ -231,17 +236,20 @@ public sealed partial class FileRow : ResultRow
         set => SetIncluded(value == true);
     }
 
-    internal void SetOverride(int trackId, TrackAction action)
+    /// <summary>The tracks a step works on (the file's own for a single task).</summary>
+    public FilePlan StagePlan(int stage) => Plan.IsChain ? Plan.Stages[stage] : Plan;
+
+    internal void SetOverride(int stage, int trackId, TrackAction action)
     {
         if (Plan.Info == null) return;
-        var rec = Plan.Tracks.FirstOrDefault(t => t.Track.Id == trackId)?.Recommended;
-        if (rec == action) _overrides.Remove(trackId); else _overrides[trackId] = action;
+        var rec = StagePlan(stage).Tracks.FirstOrDefault(t => t.Track.Id == trackId)?.Recommended;
+        if (rec == action) _overrides[stage].Remove(trackId); else _overrides[stage][trackId] = action;
         Replan();
     }
 
     internal void ResetOverrides()
     {
-        _overrides.Clear();
+        foreach (var o in _overrides) o.Clear();
         Replan();
     }
 
@@ -249,7 +257,7 @@ public sealed partial class FileRow : ResultRow
     {
         if (Plan.Info == null) return;
         bool was = Plan.ChangesSomething;
-        Plan = Owner.Task.Plan(Plan.Info, Owner.Options, _overrides.Count > 0 ? _overrides : null);
+        Plan = Owner.Chain.Replan(Plan, _overrides);
         if (!was && Plan.ChangesSomething) Included = true;
         if (!Plan.ChangesSomething) Included = false;
         BuildTracks();
@@ -257,12 +265,29 @@ public sealed partial class FileRow : ResultRow
         Owner.FileReplanned(this);
     }
 
-    public bool HasOverrides => _overrides.Count > 0;
+    public bool HasOverrides => _overrides.Any(o => o.Count > 0);
 
     private void BuildTracks()
     {
         Tracks.Clear();
-        foreach (var t in Plan.Tracks) Tracks.Add(new TrackRow(Owner, this, t));
+        if (!Plan.IsChain)
+        {
+            foreach (var t in Plan.Tracks) Tracks.Add(new TrackRow(Owner, this, t, 0));
+            return;
+        }
+        for (int i = 0; i < Plan.Stages.Count; i++)
+        {
+            Tracks.Add(new StageRow(Owner, this, i));
+            // A step with nothing to do shows only its heading; its tracks would just repeat the file.
+            if (!Plan.Stages[i].ChangesSomething && _overrides[i].Count == 0) continue;
+            foreach (var t in Plan.Stages[i].Tracks) Tracks.Add(new TrackRow(Owner, this, t, i));
+        }
+    }
+
+    internal void SetStep(string text)
+    {
+        StepText = text;
+        Refresh();
     }
 
     internal void SetProgress(string stage, double percent)
@@ -299,9 +324,12 @@ public sealed partial class FileRow : ResultRow
             if (info == null) return "";
             var parts = new List<string>();
             int v = info.Video.Count(), a = info.Audio.Count(), s = info.Subtitles.Count();
-            int a2 = Plan.Tracks.Count(t => t.Track.Type == TrackType.Audio && t.Kept);
-            int s2 = Plan.Tracks.Count(t => t.Track.Type == TrackType.Subtitle && t.Kept);
-            int conv = Plan.Tracks.Count(t => t.Action == TrackAction.Convert);
+            // After every step: the last step that lists tracks sees what the earlier ones left.
+            var steps = Plan.IsChain ? Plan.Stages.ToList() : [Plan];
+            var last = steps.LastOrDefault(p => p.Tracks.Count > 0) ?? Plan;
+            int a2 = last.Tracks.Count == 0 ? a : last.Tracks.Count(t => t.Track.Type == TrackType.Audio && t.Kept);
+            int s2 = last.Tracks.Count == 0 ? s : last.Tracks.Count(t => t.Track.Type == TrackType.Subtitle && t.Kept);
+            int conv = steps.Sum(p => p.Tracks.Count(t => t.Action == TrackAction.Convert));
             if (v > 0) parts.Add(v == 1 ? "video" : $"{v} video");
             parts.Add(a2 == a ? Format.Plural(a, "audio", "audio") : $"audio {a}→{a2}");
             if (s > 0 || s2 > 0) parts.Add(s2 == s ? Format.Plural(s, "sub") : $"subs {s}→{s2}");
@@ -312,7 +340,7 @@ public sealed partial class FileRow : ResultRow
 
     public override string ActionText => Status switch
     {
-        RowStatus.Working => $"{Stage}{(Stage is "Writing" or "Reading through" ? $" {_percent:0}%" : "")}",
+        RowStatus.Working => (StepText.Length > 0 ? StepText + ": " : "") + $"{Stage}{(Stage is "Writing" or "Reading through" ? $" {_percent:0}%" : "")}",
         RowStatus.Done => Result?.Outcome == FileOutcome.Edited ? "Edited in place ✓" : "Replaced ✓",
         RowStatus.Failed => "Failed: " + Result?.Message,
         RowStatus.Stopped => "Stopped (original kept)",
@@ -338,25 +366,31 @@ public sealed partial class FileRow : ResultRow
     public override string DetailTitle => Name;
     public override string DetailPath => Plan.Path;
     public override string DetailWhy => ResultsViewModel.ActionName(Plan.Action) + ": " + Plan.Why
-        + (Plan.Action == FileAction.InPlace ? ". Only the file's header is rewritten — a few kilobytes, nothing is copied." : "")
-        + (Plan.Action == FileAction.Rewrite ? ". A new file is written next to it, checked, then swapped in." : "");
+        + (Plan.Action == FileAction.InPlace ? (Plan.IsChain ? ". Every step only edits the file's header — nothing is copied." : ". Only the file's header is rewritten — a few kilobytes, nothing is copied.") : "")
+        + (Plan.Action == FileAction.Rewrite ? (Plan.IsChain
+            ? ". The steps work one after the other on a copy in .reelprep\\work; the original is replaced once, after the last step's result is checked."
+            : ". A new file is written next to it, checked, then swapped in.") : "");
     public override IReadOnlyList<string> DetailChanges => [.. Plan.Changes(), .. Plan.Notes.Select(n => "Note: " + n)];
     public override string DetailResult => Result == null ? "" : Result.Message + (Result.KeptAt != null ? $" The original is kept at {Result.KeptAt}." : "");
 }
 
 public sealed partial class TrackRow : ResultRow
 {
-    public TrackRow(ResultsViewModel owner, FileRow file, TrackChange change)
+    public TrackRow(ResultsViewModel owner, FileRow file, TrackChange change, int stage)
         : base(owner, file.Parent, Label(change))
     {
         File = file;
         Change = change;
+        Stage = stage;
     }
+
+    /// <summary>Which step of the chain this track belongs to (0 for a single task).</summary>
+    public int Stage { get; }
 
     public FileRow File { get; }
     public TrackChange Change { get; }
     public override bool IsTrack => true;
-    public override Avalonia.Thickness Indent => new(4 + File.Depth * 18 + 17, 0, 0, 0);
+    public override Avalonia.Thickness Indent => new(4 + File.Depth * 18 + 17 + (File.Plan.IsChain ? 18 : 0), 0, 0, 0);
 
     public string TypeIcon => Change.Track.Type switch { TrackType.Audio => "audio", TrackType.Subtitle => "sub", TrackType.Video => "video", _ => "other" };
     public bool IsAudio => Change.Track.Type == TrackType.Audio;
@@ -386,10 +420,10 @@ public sealed partial class TrackRow : ResultRow
         if (!CanChange) return;
         var choices = Change.Choices;
         var next = choices[(choices.ToList().IndexOf(Change.Action) + 1) % choices.Count];
-        File.SetOverride(Change.Track.Id, next);
+        File.SetOverride(Stage, Change.Track.Id, next);
     }
 
-    public override string DetailTitle => $"{Name} of {File.Name}";
+    public override string DetailTitle => $"{Name} of {File.Name}" + (File.Plan.IsChain ? $" ({File.Plan.StageNames[Stage]})" : "");
     public override string DetailPath => Change.Track.Describe();
     public override string DetailWhy => Change.Why;
     public override IReadOnlyList<string> DetailChanges => Change.Action == TrackAction.Keep && !Change.Relabels ? ["Kept as it is"] : [Change.ActionText];
@@ -397,5 +431,41 @@ public sealed partial class TrackRow : ResultRow
     public override IReadOnlyList<TrackChoice> TrackChoices => !CanChange ? [] : Change.Choices.Select(a => new TrackChoice(
         a switch { TrackAction.Drop => "Remove this track", TrackAction.Convert => "Convert this track", _ => Change.Choices.Contains(TrackAction.Convert) ? "Copy it as it is" : "Keep this track" },
         a == Change.Action,
-        new RelayCommand(() => File.SetOverride(Change.Track.Id, a)))).ToList();
+        new RelayCommand(() => File.SetOverride(Stage, Change.Track.Id, a)))).ToList();
+}
+
+/// <summary>For a chain: the heading of one step under a file ("Step 2 · Light cleaner"), above that step's tracks.</summary>
+public sealed partial class StageRow : ResultRow
+{
+    public StageRow(ResultsViewModel owner, FileRow file, int index)
+        : base(owner, file.Parent, $"Step {index + 1} · {file.Plan.StageNames[index]}")
+    {
+        File = file;
+        Index = index;
+    }
+
+    public FileRow File { get; }
+    public int Index { get; }
+    public FilePlan Plan => File.Plan.Stages[Index];
+
+    public bool IsStage => true;
+    public override Avalonia.Thickness Indent => new(4 + File.Depth * 18 + 17, 0, 0, 0);
+
+    public override string SizeText => "";
+    public override string AfterText => Plan.Action == FileAction.Rewrite ? "≈ " + Format.Size(Plan.EstimatedSize) : "";
+    public override string TracksText => Index == 0 ? "on the file as it is" : "on the result of step " + Index;
+    public override string ActionText => Plan.ChangesSomething ? Plan.Why : Plan.Action == FileAction.NoChange ? "Nothing to do: " + Plan.Why : Plan.Why;
+    public override string ActionClass => Plan.Action switch
+    {
+        FileAction.Rewrite => "rewrite",
+        FileAction.InPlace => "inplace",
+        FileAction.Failed => "error",
+        _ => "quiet",
+    };
+
+    public override string DetailTitle => $"{Name} for {File.Name}";
+    public override string DetailPath => File.Plan.Path;
+    public override string DetailWhy => ResultsViewModel.ActionName(Plan.Action) + ": " + Plan.Why
+        + (Index > 0 ? ". Planned on what the steps before it will leave; when the run gets here it is planned again on the real result." : ".");
+    public override IReadOnlyList<string> DetailChanges => Plan.ChangesSomething ? [.. Plan.Changes(), .. Plan.Notes.Select(n => "Note: " + n)] : [];
 }

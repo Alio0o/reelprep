@@ -56,7 +56,8 @@ public sealed class RunReport : IDisposable
 
     public void Row(string status, string file, FilePlan plan, string output, long sizeAfter, string notes)
     {
-        var before = string.Join(" | ", plan.Tracks.Where(t => t.Track.Type != Media.TrackType.Video).Select(t => t.Track.Describe()));
+        var tracks = plan.IsChain ? plan.Stages.FirstOrDefault(s => s.Tracks.Count > 0)?.Tracks ?? [] : plan.Tracks;
+        var before = string.Join(" | ", tracks.Where(t => t.Track.Type != Media.TrackType.Video).Select(t => t.Track.Describe()));
         var after = string.Join(" | ", plan.Changes());
         lock (_gate)
         {

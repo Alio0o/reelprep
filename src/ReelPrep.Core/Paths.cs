@@ -52,11 +52,12 @@ public static class Paths
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* some NAS shares refuse attributes */ }
         var ignore = Path.Join(dir, ".plexignore");
-        if (!File.Exists(ignore))
+        const string IgnoreText = "# Files ReelPrep keeps for a while: not part of the library.\n*\n*/*\n*/*/*\n";
+        try
         {
-            try { File.WriteAllText(ignore, "# Files ReelPrep keeps for a while: not part of the library.\n*\n*/*\n"); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            if (!File.Exists(ignore) || !File.ReadAllText(ignore).Contains("*/*/*", StringComparison.Ordinal)) File.WriteAllText(ignore, IgnoreText);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return dir;
     }
 

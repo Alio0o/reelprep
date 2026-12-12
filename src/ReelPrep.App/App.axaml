@@ -83,6 +83,7 @@
             <StreamGeometry x:Key="IconCircle">M12,6 A6,6 0 1 1 11.99,6 Z</StreamGeometry>
             <StreamGeometry x:Key="IconChevronRight">M9,6 L15,12 L9,18</StreamGeometry>
             <StreamGeometry x:Key="IconChevronDown">M6,9 L12,15 L18,9</StreamGeometry>
+            <StreamGeometry x:Key="IconChevronUp">M6,15 L12,9 L18,15</StreamGeometry>
             <StreamGeometry x:Key="IconCheck">M5,12 L10,17 L19,7</StreamGeometry>
             <StreamGeometry x:Key="IconX">M6,6 L18,18 M18,6 L6,18</StreamGeometry>
             <StreamGeometry x:Key="IconEyeOff">M3,3 L21,21 M10.6,6.1 C11,6 11.5,6 12,6 C17,6 20.5,10 21.5,12 C21,13 20.3,14 19.4,15 M6.6,6.6 C4.6,8 3.2,10 2.5,12 C3.5,14 7,18 12,18 C13.6,18 15,17.6 16.3,17</StreamGeometry>

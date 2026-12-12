@@ -14,10 +14,9 @@ public sealed partial class ResultsViewModel : ObservableObject
     private readonly FolderRow _root;
     private bool _building;
 
-    public ResultsViewModel(AnalyzeResult result, IMediaTask task, object options)
+    public ResultsViewModel(AnalyzeResult result, TaskChain chain)
     {
-        Task = task;
-        Options = options;
+        Chain = chain;
         RootPath = result.Root;
         _root = new FolderRow(this, null, System.IO.Path.GetFileName(result.Root), result.Root);
         _building = true;
@@ -28,8 +27,8 @@ public sealed partial class ResultsViewModel : ObservableObject
         Rebuild();
     }
 
-    public IMediaTask Task { get; }
-    public object Options { get; private set; }
+    /// <summary>The task, or tasks in order, these results were analyzed for.</summary>
+    public TaskChain Chain { get; }
     public string RootPath { get; }
     public ObservableCollection<ResultRow> Rows { get; } = [];
     public IEnumerable<FileRow> Files => _root.AllFiles;
@@ -199,14 +198,13 @@ public sealed partial class ResultsViewModel : ObservableObject
     {
         Rebuild();
         if (Selected is TrackRow t && t.File == row)
-            Selected = row.Tracks.FirstOrDefault(x => x.Change.Track.Id == t.Change.Track.Id) ?? (ResultRow)row;
+            Selected = row.Tracks.OfType<TrackRow>().FirstOrDefault(x => x.Stage == t.Stage && x.Change.Track.Id == t.Change.Track.Id) ?? (ResultRow)row;
         SelectionChanged();
     }
 
     /// <summary>The task options changed: plan every file again (no re-reading needed).</summary>
-    public void ReplanAll(object options)
+    public void ReplanAll()
     {
-        Options = options;
         _building = true;
         foreach (var f in _root.AllFiles) f.Replan();
         _building = false;

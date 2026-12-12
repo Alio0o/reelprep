@@ -31,6 +31,23 @@ and only then put in its place. When a file only needs new labels, it isn't copi
   - Video, subtitles, chapters and fonts are copied untouched. Stale titles like "DTS 5.1" on a converted track are
     cleared ("Commentary" is kept).
 
+### Several tasks in one go
+
+Tick more than one task in the sidebar and each file goes through all of them, in the order listed (move a task up
+or down with its arrows). For example the audio converter, then the light cleaner on the converted file.
+
+- **Analyze shows every step** under each file: step 1 planned on the file as it is, step 2 on what step 1 will leave,
+  and so on. Track choices can be changed per step. When the run gets to a step, it is planned again on the real
+  result of the step before.
+- **Your original is replaced once, at the end.** The steps work one after the other on a copy in `.reelprep\work`;
+  only when the last step's result has passed its check does it replace the original (which is kept, if that's your
+  choice: the true original, not an in-between file). If a step fails, the original stays exactly as it was. When
+  every step is a header-only edit, they simply edit the file in place, one after the other.
+- If a task skips a file's format that an earlier step changes (the audio converter skips AVI; the light cleaner turns
+  AVI into MKV), the file's notes say so, and putting that task later does both.
+
+![Two tasks in one go: each file shows its steps, the second planned on the result of the first](docs/images/6-chain-analyzed.png)
+
 ## How it keeps your files safe
 
 - **Nothing changes until you press Run.** Analyze only reads. You can untick files, or click a track's action to

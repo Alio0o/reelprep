@@ -10,37 +10,74 @@ using ReelPrep.Core.Tools;
 
 namespace ReelPrep.App.ViewModels;
 
-/// <summary>A task in the sidebar.</summary>
-public sealed partial class TaskCard(IMediaTask task, string icon) : ObservableObject
+/// <summary>A task in the sidebar: ticked tasks run on each file, in the order they're listed.</summary>
+public sealed partial class TaskCard(IMediaTask task, string icon, object options) : ObservableObject
 {
     public IMediaTask Task { get; } = task;
+    public object Options { get; } = options;
     public string Icon { get; } = icon;
     public string Name => Task.Name;
     public string Description => Task.Description;
     public bool IsCleaner => Icon == "broom";
     public bool IsAudio => Icon == "audio";
+
+    internal MainWindowViewModel? Owner { get; set; }
+
+    [ObservableProperty] public partial bool IsChosen { get; set; }
+    /// <summary>"Step 1", shown when more than one task is ticked.</summary>
+    [ObservableProperty] public partial string StepText { get; set; } = "";
+    [ObservableProperty] public partial bool CanMoveUp { get; set; }
+    [ObservableProperty] public partial bool CanMoveDown { get; set; }
+
+    partial void OnIsChosenChanged(bool value) => Owner?.TaskChoiceChanged(this);
+
+    [RelayCommand]
+    private void MoveUp() => Owner?.MoveTask(this, -1);
+
+    [RelayCommand]
+    private void MoveDown() => Owner?.MoveTask(this, 1);
 }
 
 public sealed partial class MainWindowViewModel : ObservableObject
 {
     private CancellationTokenSource? _cts;
+    private bool _loadingTasks;
 
     public MainWindowViewModel()
     {
         Settings = AppSettings.Load();
         Tools = new ToolSet(Settings.ToolPaths);
-        Tasks.Add(new TaskCard(new LightCleanerTask(), "broom"));
-        Tasks.Add(new TaskCard(new AudioConverterTask(), "audio"));
-        SelectedTask = Tasks.FirstOrDefault(t => t.Task.Id == Settings.TaskId) ?? Tasks[0];
-        Folder = Settings.LastFolder ?? "";
-        foreach (var f in Settings.RecentFolders) RecentFolders.Add(f);
         Cleaner = Settings.Cleaner.Clone();
         Audio = Settings.Audio.Clone();
         Run = Settings.Run.Clone();
+        LoadTasks();
+        Folder = Settings.LastFolder ?? "";
+        foreach (var f in Settings.RecentFolders) RecentFolders.Add(f);
         Activity.Add($"{DateTime.Now:HH:mm:ss}  ReelPrep {Installer.Version} ready.");
         InitProgress();
     }
 
+    private void LoadTasks()
+    {
+        _loadingTasks = true;
+        var cards = new List<TaskCard>
+        {
+            new(new LightCleanerTask(), "broom", Cleaner),
+            new(new AudioConverterTask(), "audio", Audio),
+        };
+        // Listed (and run) in the order last used; new tasks go at the end.
+        cards = cards.OrderBy(c => Settings.TaskOrder.IndexOf(c.Task.Id) is var i && i >= 0 ? i : int.MaxValue).ToList();
+        var chosen = Settings.ChosenTasks.Count > 0 ? Settings.ChosenTasks : [Settings.TaskId ?? cards[0].Task.Id];
+        foreach (var c in cards)
+        {
+            c.Owner = this;
+            c.IsChosen = chosen.Contains(c.Task.Id);
+            Tasks.Add(c);
+        }
+        if (!Tasks.Any(c => c.IsChosen)) Tasks[0].IsChosen = true;
+        _loadingTasks = false;
+        UpdateSteps();
+    }
     public AppSettings Settings { get; }
     public ToolSet Tools { get; }
     public ObservableCollection<TaskCard> Tasks { get; } = [];
@@ -61,15 +98,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // ---------- folder and task ----------
 
     [ObservableProperty] public partial string Folder { get; set; }
-    [ObservableProperty] public partial TaskCard SelectedTask { get; set; }
     [ObservableProperty] public partial ResultsViewModel? Results { get; set; }
     [ObservableProperty] public partial string? Error { get; set; }
     [ObservableProperty] public partial bool IsAnalyzing { get; set; }
     [ObservableProperty] public partial bool IsRunning { get; set; }
     [ObservableProperty] public partial string? ReportDir { get; set; }
 
-    public IMediaTask Task => SelectedTask.Task;
-    public object TaskOptions => Task is AudioConverterTask ? Audio : Cleaner;
+    /// <summary>The ticked tasks, in the order listed: what Analyze plans and Run carries out on each file.</summary>
+    public TaskChain Chain => new((Tasks.Any(c => c.IsChosen) ? Tasks.Where(c => c.IsChosen) : Tasks.Take(1)).Select(c => new ChainStep(c.Task, c.Options)));
     public bool IsBusy => IsAnalyzing || IsRunning;
     public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
     public bool FolderIsNetwork => HasFolder && Paths.IsNetwork(Folder);
@@ -79,8 +115,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool ShowEmptyState => Results == null && !IsBusy;
     public bool CanAnalyze => HasFolder && !IsBusy;
     public bool CanRun => Results != null && !IsBusy && Results.ToRun().Count > 0;
-    public bool IsCleaner => Task is LightCleanerTask;
-    public bool IsAudio => Task is AudioConverterTask;
+    /// <summary>Show the light cleaner's options (it's ticked).</summary>
+    public bool IsCleaner => Tasks.Any(c => c.IsChosen && c.Task is LightCleanerTask);
+    public bool IsAudio => Tasks.Any(c => c.IsChosen && c.Task is AudioConverterTask);
+    public bool IsChain => Tasks.Count(c => c.IsChosen) > 1;
+    public string ChainName => Chain.Name;
     public bool HasReport => ReportDir != null;
 
     partial void OnFolderChanged(string value) => Notify(nameof(HasFolder), nameof(FolderIsNetwork), nameof(FolderLabel), nameof(FolderSubtitle), nameof(CanAnalyze), nameof(ReadThroughHint));
@@ -96,13 +135,65 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ResultsChanged();
     }
 
-    partial void OnSelectedTaskChanged(TaskCard value)
+    // ---------- which tasks, in which order ----------
+
+    /// <summary>Ticks exactly these tasks, in this order (the screenshot tool and tests use it).</summary>
+    public void ChooseTasks(params Type[] order)
     {
-        Settings.TaskId = value.Task.Id;
+        _loadingTasks = true;
+        foreach (var c in Tasks) c.IsChosen = order.Contains(c.Task.GetType());
+        for (int i = 0; i < order.Length; i++)
+        {
+            var card = Tasks.First(c => c.Task.GetType() == order[i]);
+            Tasks.Move(Tasks.IndexOf(card), i);
+        }
+        _loadingTasks = false;
+        TasksChanged();
+    }
+
+    internal void TaskChoiceChanged(TaskCard card)
+    {
+        if (_loadingTasks) return;
+        if (!card.IsChosen && !Tasks.Any(c => c.IsChosen))
+        {
+            // One task at least: tick it again once this change is through (a change made inside it wouldn't reach the tick box).
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => card.IsChosen = true);
+            return;
+        }
+        TasksChanged();
+    }
+
+    internal void MoveTask(TaskCard card, int by)
+    {
+        if (IsBusy) return;
+        int from = Tasks.IndexOf(card), to = from + by;
+        if (to < 0 || to >= Tasks.Count) return;
+        Tasks.Move(from, to);
+        TasksChanged();
+    }
+
+    private void TasksChanged()
+    {
+        UpdateSteps();
+        Settings.ChosenTasks = Tasks.Where(c => c.IsChosen).Select(c => c.Task.Id).ToList();
+        Settings.TaskOrder = Tasks.Select(c => c.Task.Id).ToList();
+        Settings.TaskId = null;
         Settings.Save();
-        // A different task reads different things: the old results don't apply.
-        if (Results != null && Results.Task != value.Task) Results = null;
-        Notify(nameof(IsCleaner), nameof(IsAudio), nameof(TaskOptions), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary));
+        // Different tasks, or another order, read and plan differently: the old results don't apply.
+        if (Results != null && Results.Chain.Id != Chain.Id) Results = null;
+        Notify(nameof(IsCleaner), nameof(IsAudio), nameof(IsChain), nameof(ChainName), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary));
+    }
+
+    private void UpdateSteps()
+    {
+        var chosen = Tasks.Where(c => c.IsChosen).ToList();
+        foreach (var c in Tasks)
+        {
+            int i = chosen.IndexOf(c);
+            c.StepText = chosen.Count > 1 && i >= 0 ? $"Step {i + 1}" : "";
+            c.CanMoveUp = Tasks.IndexOf(c) > 0;
+            c.CanMoveDown = Tasks.IndexOf(c) < Tasks.Count - 1;
+        }
     }
 
     private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanRun));
@@ -114,7 +205,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void ResultsChanged() => Notify(nameof(CanRun), nameof(SummaryText), nameof(SummaryDetail));
 
-    public string TaskSummary => Task.Description;
+    public string TaskSummary => IsChain
+        ? $"Each file goes through {Chain.Name}, in that order: every step works on the result of the one before, and the original is replaced once, at the end."
+        : Chain.First.Description;
 
     // ---------- task options (changes re-plan the analyzed files at once) ----------
 
@@ -180,7 +273,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Settings.Cleaner = Cleaner.Clone();
         Settings.Audio = Audio.Clone();
         Settings.Save();
-        if (Results != null && !IsBusy && !Results.IsRunningOrRan) Results.ReplanAll(TaskOptions);
+        if (Results != null && !IsBusy && !Results.IsRunningOrRan) Results.ReplanAll();
     }
 
     // ---------- what happens to originals ----------
@@ -224,14 +317,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     // ---------- tools ----------
 
-    public bool HasMissingTools => Task.AnalyzeTools.Concat(Task.RunTools).Any(t => !Tools.Has(t)) && ToolsChecked;
+    public bool HasMissingTools => Chain.AnalyzeTools.Concat(Chain.RunTools).Any(t => !Tools.Has(t)) && ToolsChecked;
     public string MissingToolsText
     {
         get
         {
-            var missing = Task.AnalyzeTools.Concat(Task.RunTools).Distinct().Where(t => !Tools.Has(t)).Select(t => ToolLocator.Package(t)).Distinct()
+            var missing = Chain.AnalyzeTools.Concat(Chain.RunTools).Distinct().Where(t => !Tools.Has(t)).Select(t => ToolLocator.Package(t)).Distinct()
                 .Select(ToolLocator.PackageName).ToList();
-            return missing.Count == 0 ? "" : $"The {Task.Name.ToLowerInvariant()} needs {string.Join(" and ", missing)}, which isn't installed.";
+            return missing.Count == 0 ? "" : $"The {Chain.Name.ToLowerInvariant()} needs {string.Join(" and ", missing)}, which isn't installed.";
         }
     }
 
@@ -310,25 +403,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Error = null;
         ReportDir = null;
         LastRunText = null;
-        if (Task.AnalyzeTools.Any(t => !Tools.Has(t)))
+        if (Chain.AnalyzeTools.Any(t => !Tools.Has(t)))
         {
             await Tools.RefreshAsync();
             Notify(nameof(HasMissingTools), nameof(MissingToolsText));
-            if (Task.AnalyzeTools.Any(t => !Tools.Has(t))) { Error = MissingToolsText + " Install it from the banner above, or Tools → External tools."; return; }
+            if (Chain.AnalyzeTools.Any(t => !Tools.Has(t))) { Error = MissingToolsText + " Install it from the banner above, or Tools → External tools."; return; }
         }
         _cts = new CancellationTokenSource();
         IsAnalyzing = true;
         Results = null;
         BeginAnalyzeProgress();
         var started = DateTime.Now;
-        Log($"Analyzing {Folder} for the {Task.Name.ToLowerInvariant()}…");
+        var chain = Chain;
+        Log($"Analyzing {Folder} for the {chain.Name.ToLowerInvariant()}…");
         try
         {
-            var result = await Analyzer.AnalyzeAsync(Folder, Task, TaskOptions, Tools, OnAnalyzeProgress, OnPlanned, _cts.Token);
+            var result = await Analyzer.AnalyzeAsync(Folder, chain, Tools, OnAnalyzeProgress, OnPlanned, _cts.Token);
             foreach (var line in result.Recovered) Log(line);
             foreach (var old in result.Scan.OldScriptFolders) Log($"Skipped a folder left by the old scripts: {old}");
             foreach (var err in result.Scan.Errors.Take(20)) Log("Couldn't read " + err);
-            Results = new ResultsViewModel(result, Task, TaskOptions);
+            Results = new ResultsViewModel(result, chain);
             Log($"Analyzed {Format.Plural(result.Plans.Count, "video")} in {Format.Duration(DateTime.Now - started)}. {SummaryText}");
         }
         catch (OperationCanceledException) { Log("Analyze stopped."); }
@@ -356,24 +450,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
         int header = files.Count(f => f.Plan.Action == FileAction.InPlace);
         int rewrite = files.Count(f => f.Plan.Action == FileAction.Rewrite);
         long written = files.Where(f => f.Plan.Action == FileAction.Rewrite).Sum(f => f.Plan.EstimatedSize);
+        var chain = Results.Chain;
 
-        if (Task.RunTools.Any(t => !Tools.Has(t)))
+        if (chain.RunTools.Any(t => !Tools.Has(t)))
         {
             await Tools.RefreshAsync();
             Notify(nameof(HasMissingTools), nameof(MissingToolsText));
-            if (Task.RunTools.Any(t => !Tools.Has(t))) { Error = MissingToolsText; return; }
+            if (chain.RunTools.Any(t => !Tools.Has(t))) { Error = MissingToolsText; return; }
         }
 
         if (ConfirmDialog != null)
         {
             var lines = new List<string>();
+            if (!chain.IsSingle) lines.Add($"• Each file goes through {chain.Name}, in that order. Every step works on the result of the one before, on a copy in .reelprep\\work; the original is replaced once, after the last step's check.");
             if (header > 0) lines.Add($"• {Format.Plural(header, "file")} edited in place: only the header changes, nothing is copied.");
             if (rewrite > 0) lines.Add($"• {Format.Plural(rewrite, "file")} rewritten (about {Format.Size(written)} written). Each new file is checked, then replaces its original straight away.");
             lines.Add(Run.KeepOriginals
                 ? $"• Replaced originals are kept in .reelprep\\originals in {Folder} (deleted after {Settings.KeepDays} days, or when you empty them)."
                 : "• Replaced originals are deleted as soon as the new file is checked and in place.");
             if (FolderIsNetwork && rewrite > 0) lines.Add("• This folder is on the network: every rewritten file travels to this PC and back.");
-            if (!await ConfirmDialog($"{Task.Name}: change {Format.Plural(files.Count, "file")}?", string.Join("\n", lines), "Run")) return;
+            if (!await ConfirmDialog($"{chain.Name}: change {Format.Plural(files.Count, "file")}?", string.Join("\n", lines), "Run")) return;
         }
 
         Error = null;
@@ -381,12 +477,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IsRunning = true;
         Results.IsRunningOrRan = true;
         var start = DateTime.Now;
-        using var report = new RunReport(Task.Name, Folder, Runner.Describe(Task, TaskOptions, Run), start);
+        using var report = new RunReport(chain.FileName, Folder, Runner.Describe(chain, Run), start);
         ReportDir = report.Dir;
-        var runner = new Runner(Task, TaskOptions, Tools, Results.RootPath, Run, report);
+        var runner = new Runner(chain, Tools, Results.RootPath, Run, report);
         BeginRunProgress(files);
         runner.Progress += OnRunProgress;
-        Log($"Running the {Task.Name.ToLowerInvariant()} on {Format.Plural(files.Count, "file")}. Report: {report.Dir}");
+        runner.StepStarted += OnStepStarted;
+        Log($"Running the {chain.Name.ToLowerInvariant()} on {Format.Plural(files.Count, "file")}. Report: {report.Dir}");
         int ok = 0, failed = 0, stopped = 0;
         bool keptAny = false;
         try
@@ -408,6 +505,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         finally
         {
             runner.Progress -= OnRunProgress;
+            runner.StepStarted -= OnStepStarted;
             EndProgress();
             IsRunning = false;
             _cts.Dispose();

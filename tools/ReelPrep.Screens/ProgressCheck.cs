@@ -11,7 +11,7 @@ internal static class ProgressCheck
     public static int Run(MainWindowViewModel vm, string media)
     {
         vm.ConfirmDialog = (_, _, _) => Task.FromResult(true);
-        vm.SelectedTask = vm.Tasks.First(t => t.Task is AudioConverterTask);
+        vm.ChooseTasks(typeof(AudioConverterTask));
         vm.UseFolder(media);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         var run = vm.RunTaskCommand.ExecuteAsync(null);

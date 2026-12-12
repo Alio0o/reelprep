@@ -38,23 +38,34 @@ public sealed record FileResult(FileOutcome Outcome, string Message, string Outp
 /// </list>
 /// Each file is replaced as soon as it's checked: there's no waiting for the rest of the run.
 /// </summary>
-public sealed partial class Runner(IMediaTask task, object options, ToolSet tools, string root, RunSettings settings, RunReport? report)
+public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, RunSettings settings, RunReport? report)
 {
+    public Runner(IMediaTask task, object options, ToolSet tools, string root, RunSettings settings, RunReport? report)
+        : this(new TaskChain(task, options), tools, root, settings, report) { }
+
     public delegate void ProgressHandler(FilePlan plan, string stage, double percent);
+    public delegate void StepHandler(FilePlan plan, int step, string name);
 
     public event ProgressHandler? Progress;
+    /// <summary>A chain moved on to its next step (not raised for a single task).</summary>
+    public event StepHandler? StepStarted;
 
     public async Task<FileResult> RunFileAsync(FilePlan plan, CancellationToken ct)
     {
         var rel = Paths.Relative(root, plan.Path);
         FileResult result;
-        string? temp = null;
+        string? temp = null, work = null;
         try
         {
             if (!plan.ChangesSomething) result = new FileResult(FileOutcome.Skipped, plan.Why, plan.Path, plan.Size);
             else if (!File.Exists(plan.Path)) result = new FileResult(FileOutcome.Failed, "The file isn't there any more.", plan.Path, 0);
             else if (Changed(plan)) result = new FileResult(FileOutcome.Failed, "The file changed after it was analyzed. Analyze again.", plan.Path, plan.Size);
-            else if (plan.Action == FileAction.InPlace) result = await EditInPlaceAsync(plan, rel, ct);
+            else if (plan.IsChain)
+            {
+                work = WorkFiles.NewRun(root);
+                result = await RunChainAsync(plan, rel, work, ct);
+            }
+            else if (plan.Action == FileAction.InPlace) result = await EditInPlaceAsync(chain.Steps[0], plan, plan, rel, ct);
             else
             {
                 temp = SafeReplace.TempPath(plan.OutputPath);
@@ -70,7 +81,9 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
             result = new FileResult(FileOutcome.Failed, ex.Message, plan.Path, plan.Size);
         }
         if (temp != null && result.Outcome != FileOutcome.Replaced) DeleteQuietly(temp);
-        if (result.Ok) ProbeCache.For(task.Id).Forget(plan.Path);
+        if (work != null) WorkFiles.DeleteRun(work);
+        if (result.Ok)
+            foreach (var s in chain.Steps) { ProbeCache.For(s.Task.Id).Forget(plan.Path); ProbeCache.For(s.Task.Id).Forget(plan.OutputPath); }
         report?.Row(result.Outcome switch
         {
             FileOutcome.Replaced => "OK",
@@ -91,19 +104,20 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
 
     // ---------- header-only edits ----------
 
-    private async Task<FileResult> EditInPlaceAsync(FilePlan plan, string rel, CancellationToken ct)
+    /// <summary>Edits <paramref name="plan"/>.Path in place. <paramref name="row"/> is the plan the progress belongs to.</summary>
+    private async Task<FileResult> EditInPlaceAsync(ChainStep step, FilePlan plan, FilePlan row, string rel, CancellationToken ct)
     {
-        Progress?.Invoke(plan, "Editing the header", 10);
+        Progress?.Invoke(row, "Editing the header", 10);
         var fi = new FileInfo(plan.Path);
         var modified = fi.LastWriteTimeUtc;
         bool readOnly = Paths.ClearReadOnly(plan.Path);
         try
         {
-            foreach (var step in task.Steps(plan, options, plan.Path))
+            foreach (var tool in step.Task.Steps(plan, step.Options, plan.Path))
             {
                 // An edit takes a moment and can't be undone half-way; it isn't cancelled once started.
-                var r = await RunToolAsync(plan, rel, step, "Editing the header", CancellationToken.None);
-                if (r.ExitCode >= 2) return new FileResult(FileOutcome.Failed, ToolError(step.Tool, r), plan.Path, plan.Size);
+                var r = await RunToolAsync(row, plan, rel, tool, "Editing the header", CancellationToken.None);
+                if (r.ExitCode >= 2) return new FileResult(FileOutcome.Failed, ToolError(tool.Tool, r), plan.Path, plan.Size);
             }
         }
         finally
@@ -111,10 +125,10 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
             if (settings.KeepDates) TrySetModified(plan.Path, modified);
             if (readOnly) Paths.SetReadOnly(plan.Path);
         }
-        Progress?.Invoke(plan, "Checking", 70);
-        var after = await task.ProbeAsync(tools, plan.Path, ct);
-        var check = task.Verify(plan, after);
-        Progress?.Invoke(plan, check.Ok ? "Done" : "Check failed", 100);
+        Progress?.Invoke(row, "Checking", 70);
+        var after = await step.Task.ProbeAsync(tools, plan.Path, ct);
+        var check = step.Task.Verify(plan, after);
+        Progress?.Invoke(row, check.Ok ? "Done" : "Check failed", 100);
         return check.Ok
             ? new FileResult(FileOutcome.Edited, "Edited in place. " + check.Message, plan.Path, new FileInfo(plan.Path).Length)
             : new FileResult(FileOutcome.Failed, "Edited, but the check found a problem: " + check.Message, plan.Path, new FileInfo(plan.Path).Length);
@@ -125,43 +139,13 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
     private async Task<FileResult> RewriteAsync(FilePlan plan, string rel, string temp, CancellationToken ct)
     {
         var final = plan.OutputPath;
-        if (!final.Equals(plan.Path, StringComparison.OrdinalIgnoreCase) && File.Exists(final))
-            return new FileResult(FileOutcome.Failed, $"{Path.GetFileName(final)} is already there; this file was left as it is.", plan.Path, plan.Size);
+        if (CheckRoom(plan, final) is { } problem) return problem;
 
-        long need = Math.Max(plan.EstimatedSize, plan.Size) + Math.Max(plan.Size / 50, 64L << 20);
-        if (Paths.FreeBytes(Path.GetDirectoryName(final)!) is { } free && free < need)
-            return new FileResult(FileOutcome.Failed, $"Not enough free space: about {Size(need)} is needed next to the file, {Size(free)} is free.", plan.Path, plan.Size);
+        var (fail, check) = await WriteAsync(chain.Steps[0], plan, plan, rel, temp, ct);
+        if (fail != null) return fail;
 
-        DeleteQuietly(temp);
-        foreach (var step in task.Steps(plan, options, temp))
-        {
-            if (step.Optional && !tools.Has(step.Tool)) continue;
-            var r = await RunToolAsync(plan, rel, step, "Writing", ct);
-            // MKVToolNix's exit code 1 means "done, with warnings".
-            bool ok = step.Tool is ToolId.Mkvmerge or ToolId.Mkvpropedit ? r.ExitCode is 0 or 1 : r.ExitCode == 0;
-            if (!ok) return new FileResult(FileOutcome.Failed, ToolError(step.Tool, r), plan.Path, plan.Size);
-        }
-        if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
-            return new FileResult(FileOutcome.Failed, "The tool finished but wrote nothing.", plan.Path, plan.Size);
-        try { File.SetAttributes(temp, File.GetAttributes(temp) | FileAttributes.Hidden); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-
-        Progress?.Invoke(plan, "Checking", 100);
-        var after = await task.ProbeAsync(tools, temp, ct);
-        var check = task.Verify(plan, after);
-        if (!check.Ok) return new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: " + check.Message, plan.Path, plan.Size);
-
-        bool readThrough = settings.ReadThrough == ReadThroughMode.Always || (settings.ReadThrough == ReadThroughMode.LocalOnly && !Paths.IsNetwork(root));
-        string extra = "";
-        if (readThrough)
-        {
-            if (!tools.Has(ToolId.Ffmpeg)) extra = " (Full read-through skipped: ffmpeg isn't installed.)";
-            else
-            {
-                var problem = await ReadThroughAsync(plan, rel, temp, after.DurationSeconds, ct);
-                if (problem != null) return new FileResult(FileOutcome.Failed, "Reading the new file through found a problem, so the original was kept: " + problem, plan.Path, plan.Size);
-                extra = " Read through end to end without errors.";
-            }
-        }
+        var (readFail, extra) = await ReadThroughIfWantedAsync(plan.Tracks.Any(t => t.Action == TrackAction.Convert), plan, rel, temp, check!.Duration, ct);
+        if (readFail != null) return readFail;
 
         Progress?.Invoke(plan, "Replacing", 100);
         long sizeAfter = new FileInfo(temp).Length;
@@ -170,26 +154,173 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
         return new FileResult(FileOutcome.Replaced, check.Message + extra, final, sizeAfter, kept);
     }
 
-    /// <summary>Reads every packet of the new file (and decodes converted audio). Returns null when it's clean.</summary>
-    private async Task<string?> ReadThroughAsync(FilePlan plan, string rel, string file, double duration, CancellationToken ct)
+    private FileResult? CheckRoom(FilePlan plan, string final)
     {
-        bool decodeAudio = plan.Tracks.Any(t => t.Action == TrackAction.Convert);
+        if (!final.Equals(plan.Path, StringComparison.OrdinalIgnoreCase) && File.Exists(final))
+            return new FileResult(FileOutcome.Failed, $"{Path.GetFileName(final)} is already there; this file was left as it is.", plan.Path, plan.Size);
+        long need = Math.Max(plan.EstimatedSize, plan.Size) + Math.Max(plan.Size / 50, 64L << 20);
+        if (Paths.FreeBytes(Path.GetDirectoryName(final)!) is { } free && free < need)
+            return new FileResult(FileOutcome.Failed, $"Not enough free space: about {Size(need)} is needed next to the file, {Size(free)} is free.", plan.Path, plan.Size);
+        return null;
+    }
+
+    private sealed record Checked(string Message, double Duration);
+
+    /// <summary>Runs a step's tools from <paramref name="plan"/>.Path into <paramref name="target"/>, then checks the result.</summary>
+    private async Task<(FileResult? Fail, Checked? Ok)> WriteAsync(ChainStep step, FilePlan plan, FilePlan row, string rel, string target, CancellationToken ct)
+    {
+        DeleteQuietly(target);
+        foreach (var tool in step.Task.Steps(plan, step.Options, target))
+        {
+            if (tool.Optional && !tools.Has(tool.Tool)) continue;
+            var r = await RunToolAsync(row, plan, rel, tool, "Writing", ct);
+            // MKVToolNix's exit code 1 means "done, with warnings".
+            bool ok = tool.Tool is ToolId.Mkvmerge or ToolId.Mkvpropedit ? r.ExitCode is 0 or 1 : r.ExitCode == 0;
+            if (!ok) return (new FileResult(FileOutcome.Failed, ToolError(tool.Tool, r), row.Path, row.Size), null);
+        }
+        if (!File.Exists(target) || new FileInfo(target).Length == 0)
+            return (new FileResult(FileOutcome.Failed, "The tool finished but wrote nothing.", row.Path, row.Size), null);
+        try { File.SetAttributes(target, File.GetAttributes(target) | FileAttributes.Hidden); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+        Progress?.Invoke(row, "Checking", 100);
+        var after = await step.Task.ProbeAsync(tools, target, ct);
+        var check = step.Task.Verify(plan, after);
+        if (!check.Ok) return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: " + check.Message, row.Path, row.Size), null);
+        return (null, new Checked(check.Message, after.DurationSeconds));
+    }
+
+    private async Task<(FileResult? Fail, string Extra)> ReadThroughIfWantedAsync(bool decodeAudio, FilePlan row, string rel, string file, double duration, CancellationToken ct)
+    {
+        bool readThrough = settings.ReadThrough == ReadThroughMode.Always || (settings.ReadThrough == ReadThroughMode.LocalOnly && !Paths.IsNetwork(root));
+        if (!readThrough) return (null, "");
+        if (!tools.Has(ToolId.Ffmpeg)) return (null, " (Full read-through skipped: ffmpeg isn't installed.)");
+        var problem = await ReadThroughAsync(decodeAudio, row, rel, file, duration, ct);
+        return problem != null
+            ? (new FileResult(FileOutcome.Failed, "Reading the new file through found a problem, so the original was kept: " + problem, row.Path, row.Size), "")
+            : (null, " Read through end to end without errors.");
+    }
+
+    // ---------- a chain of tasks ----------
+
+    /// <summary>
+    /// Runs every step on its own copy in .reelprep\work: the original isn't touched until the last step's result has
+    /// passed its check, then it's replaced in one go (and kept, if that's the choice). Later steps are planned again on
+    /// the real result of the step before. When nothing in the chain rewrites the file, the steps edit it in place.
+    /// </summary>
+    private async Task<FileResult> RunChainAsync(FilePlan plan, string rel, string work, CancellationToken ct)
+    {
+        bool anyRewrite = plan.Stages.Any(s => s.Action == FileAction.Rewrite);
+        if (anyRewrite && CheckRoom(plan, plan.OutputPath) is { } problem) return problem;
+
+        string current = plan.Path;
+        bool copied = false;               // current is a work file, not the original
+        bool editedOriginal = false;
+        var messages = new List<string>();
+        bool decodeAudio = false;
+        double duration = plan.Info?.DurationSeconds ?? 0;
+
+        for (int i = 0; i < chain.Steps.Count; i++)
+        {
+            var step = chain.Steps[i];
+            var predicted = plan.Stages[i];
+            var name = step.Task.Name;
+            FilePlan p;
+            if (i == 0) p = predicted;
+            else if (!step.Task.Handles(Path.GetExtension(current))) p = predicted;
+            else
+            {
+                // What the earlier steps really left: plan this step on it, with the user's choices carried over.
+                StepStarted?.Invoke(plan, i, chain.StepName(i));
+                Progress?.Invoke(plan, "Reading the result", 0);
+                var real = await step.Task.ProbeAsync(tools, current, ct);
+                p = step.Task.Plan(real, step.Options, TaskChain.MapOverrides(predicted, real, TaskChain.ChoicesOf(predicted)));
+                if (TaskChain.Difference(predicted, p) is { } diff) messages.Add($"{name}: {diff}.");
+            }
+            if (!p.ChangesSomething) continue;
+            StepStarted?.Invoke(plan, i, chain.StepName(i));
+            if (p.Tracks.Any(t => t.Action == TrackAction.Convert)) decodeAudio = true;
+
+            bool laterRewrite = plan.Stages.Skip(i + 1).Any(s => s.Action == FileAction.Rewrite);
+            if (p.Action == FileAction.InPlace)
+            {
+                if (!copied && laterRewrite)
+                {
+                    // A later step rewrites: edit a copy, so the original stays as it was until the end.
+                    var copy = WorkFiles.For(work, i, Path.GetFileName(current));
+                    Progress?.Invoke(plan, "Copying", 0);
+                    await Task.Run(() => File.Copy(current, copy), ct);
+                    var copyInfo = await step.Task.ProbeAsync(tools, copy, ct);
+                    p = step.Task.Plan(copyInfo, step.Options, TaskChain.MapOverrides(p, copyInfo, TaskChain.ChoicesOf(p)));
+                    current = copy;
+                    copied = true;
+                    if (!p.ChangesSomething) continue;
+                }
+                var r = await EditInPlaceAsync(step, p, plan, rel, ct);
+                if (!r.Ok) return Partial(plan, r, i, editedOriginal);
+                if (!copied) editedOriginal = true;
+                messages.Add($"{name}: {r.Message}");
+            }
+            else
+            {
+                var target = WorkFiles.For(work, i, Path.GetFileName(p.OutputPath));
+                var (fail, check) = await WriteAsync(step, p, plan, rel, target, ct);
+                if (fail != null) return Partial(plan, fail, i, editedOriginal);
+                if (copied) DeleteQuietly(current);
+                current = target;
+                copied = true;
+                duration = check!.Duration;
+                messages.Add($"{name}: {check.Message}");
+            }
+        }
+
+        if (!copied)
+        {
+            // Every step edited the file in place.
+            return new FileResult(FileOutcome.Edited, string.Join(" ", messages), plan.Path, new FileInfo(plan.Path).Length);
+        }
+
+        var (readFail, extra) = await ReadThroughIfWantedAsync(decodeAudio, plan, rel, current, duration, ct);
+        if (readFail != null) return readFail;
+
+        var final = Path.Join(Path.GetDirectoryName(plan.Path), Path.GetFileName(current));
+        if (!final.Equals(plan.Path, StringComparison.OrdinalIgnoreCase) && File.Exists(final))
+            return new FileResult(FileOutcome.Failed, $"{Path.GetFileName(final)} is already there; this file was left as it is.", plan.Path, plan.Size);
+        Progress?.Invoke(plan, "Replacing", 100);
+        long sizeAfter = new FileInfo(current).Length;
+        var kept = SafeReplace.Swap(root, plan.Path, current, final, settings.KeepOriginals, DateTime.Now, settings.KeepDates);
+        Progress?.Invoke(plan, "Done", 100);
+        return new FileResult(FileOutcome.Replaced, string.Join(" ", messages) + extra, final, sizeAfter, kept);
+    }
+
+    private FileResult Partial(FilePlan plan, FileResult r, int step, bool editedOriginal)
+    {
+        var name = chain.Steps[step].Task.Name;
+        var where = editedOriginal
+            ? " The header edits of the earlier steps are already in the file."
+            : step > 0 ? " Nothing was changed: the earlier steps' work is thrown away and the original stays as it was." : "";
+        return r with { Message = $"{name}: {r.Message}{where}", Output = plan.Path };
+    }
+
+    /// <summary>Reads every packet of the new file (and decodes converted audio). Returns null when it's clean.</summary>
+    private async Task<string?> ReadThroughAsync(bool decodeAudio, FilePlan row, string rel, string file, double duration, CancellationToken ct)
+    {
         var args = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-i", file, "-map", "0:v?", "-map", "0:a?", "-c", "copy" };
         if (decodeAudio) args.AddRange(["-c:a", "pcm_s16le"]);
         args.AddRange(["-progress", "pipe:1", "-nostats", "-f", "null", "-"]);
         var step = new ToolStep(ToolId.Ffmpeg, args, ProgressKind.Ffmpeg);
-        var r = await RunToolAsync(plan, rel, step, "Reading through", ct, duration);
+        var r = await RunToolAsync(row, row, rel, step, "Reading through", ct, duration);
         if (r.ExitCode != 0) return ToolError(ToolId.Ffmpeg, r);
         var errors = r.Errors.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
         return errors.Count == 0 ? null : string.Join("; ", errors.Take(3));
     }
 
-    private async Task<ProcessResult> RunToolAsync(FilePlan plan, string rel, ToolStep step, string stage, CancellationToken ct, double? duration = null)
+    /// <summary>Runs one tool for <paramref name="plan"/>; progress is reported against <paramref name="row"/> (the file in the list).</summary>
+    private async Task<ProcessResult> RunToolAsync(FilePlan row, FilePlan plan, string rel, ToolStep step, string stage, CancellationToken ct, double? duration = null)
     {
         var exe = tools.PathOf(step.Tool);
         report?.Command(rel, ProcessRunner.Show(exe, step.Args));
         double length = duration ?? plan.Info?.DurationSeconds ?? 0;
-        Progress?.Invoke(plan, stage, 0);
+        Progress?.Invoke(row, stage, 0);
         // Writing a file: its expected size is the fallback measure. A read-through writes nothing.
         var ffmpeg = new FfmpegProgressReader(length, duration == null ? plan.EstimatedSize : 0);
         var r = await ProcessRunner.RunAsync(exe, step.Args, line =>
@@ -200,7 +331,7 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
                 ProgressKind.Ffmpeg => ffmpeg.Read(line),
                 _ => null,
             };
-            if (pct != null) Progress?.Invoke(plan, stage, pct.Value);
+            if (pct != null) Progress?.Invoke(row, stage, pct.Value);
         }, ct: ct, workingDir: Path.GetDirectoryName(plan.Path));
         // ffmpeg's -progress lines are noise in the log.
         var output = step.Progress == ProgressKind.Ffmpeg ? FilterProgress(r.Output) : r.Output;
@@ -278,14 +409,26 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
     };
 
     /// <summary>The run's settings in words, for the top of the report.</summary>
-    public static string Describe(IMediaTask task, object options, RunSettings s)
+    public static string Describe(IMediaTask task, object options, RunSettings s) => Describe(new TaskChain(task, options), s);
+
+    public static string Describe(TaskChain chain, RunSettings s)
     {
         var sb = new StringBuilder();
-        sb.Append("Task: ").AppendLine(task.Name);
+        sb.Append(chain.IsSingle ? "Task: " : "Tasks, in this order: ").AppendLine(chain.Name);
+        foreach (var (_, options) in chain.Steps) Options(sb, options);
+        Settings(sb, s);
+        return sb.ToString();
+    }
+
+    private static void Options(StringBuilder sb, object options)
+    {
         if (options is AudioOptions a) sb.Append("Mode: ").AppendLine(a.ModeName).Append("Copy tracks already in the target format: ").AppendLine(a.SkipCompatible ? "yes" : "no");
         if (options is CleanerOptions c) sb.Append("Keep language: ").AppendLine(Language.Label(c.Language)).Append("Keep original-language audio too: ").AppendLine(c.KeepOriginalAudio ? "yes" : "no");
+    }
+
+    private static void Settings(StringBuilder sb, RunSettings s)
+    {
         sb.Append("Originals: ").AppendLine(s.KeepOriginals ? "kept in .reelprep\\originals until deleted" : "deleted once the new file is checked and in place");
         sb.Append("Full read-through: ").AppendLine(s.ReadThrough switch { ReadThroughMode.Always => "always", ReadThroughMode.LocalOnly => "local drives only", _ => "off" });
-        return sb.ToString();
     }
 }

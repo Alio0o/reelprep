@@ -17,19 +17,25 @@ public sealed class AnalyzeResult
     public List<string> Recovered { get; } = [];
 }
 
-/// <summary>Scan → probe → plan for one task. Reads only; the one exception is finishing an interrupted replacement
+/// <summary>Scan → probe → plan for a task, or a chain of tasks. Reads only; the one exception is finishing an interrupted replacement
 /// (and removing its leftovers) from an earlier run, which comes first.</summary>
 public static class Analyzer
 {
-    public static async Task<AnalyzeResult> AnalyzeAsync(string root, IMediaTask task, object options, ToolSet tools,
+    public static Task<AnalyzeResult> AnalyzeAsync(string root, IMediaTask task, object options, ToolSet tools,
+        Action<AnalyzeProgress>? progress = null, Action<FilePlan>? planned = null, CancellationToken ct = default) =>
+        AnalyzeAsync(root, new TaskChain(task, options), tools, progress, planned, ct);
+
+    public static async Task<AnalyzeResult> AnalyzeAsync(string root, TaskChain chain, ToolSet tools,
         Action<AnalyzeProgress>? progress = null, Action<FilePlan>? planned = null, CancellationToken ct = default)
     {
         root = Paths.Normalize(root);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Can't open {root}.");
-        foreach (var t in task.AnalyzeTools)
+        foreach (var t in chain.AnalyzeTools)
             if (!tools.Has(t)) throw new ToolMissingException(t);
 
         var recovered = await Task.Run(() => SafeReplace.Recover(root), ct);
+        if (await Task.Run(() => WorkFiles.DeleteLeftovers(root), ct) is > 0 and var w)
+            recovered.Add($"Removed {w} unfinished file(s) left in .reelprep\\work by a run that stopped.");
 
         var scan = await Task.Run(() => Scanner.Scan(root, p => progress?.Invoke(new AnalyzeProgress("Looking for videos", p.Files, 0, p.CurrentFolder, p)), ct), ct);
         if (scan.Partials.Count > 0)
@@ -40,37 +46,81 @@ public static class Analyzer
         var result = new AnalyzeResult { Root = root, Scan = scan };
         result.Recovered.AddRange(recovered);
 
-        var cache = ProbeCache.For(task.Id);
         var plans = new FilePlan?[scan.Files.Count];
         int done = 0;
         int parallel = Paths.IsNetwork(root) ? 3 : 4;
         await Parallel.ForEachAsync(Enumerable.Range(0, scan.Files.Count), new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = ct }, async (i, token) =>
         {
             var f = scan.Files[i];
-            FilePlan plan;
-            if (!task.Handles(Path.GetExtension(f.Path)))
-                plan = TaskHelpers.NotHandled(f.Path, task.Id, $"{Path.GetExtension(f.Path).TrimStart('.').ToUpperInvariant()} files aren't handled by the {task.Name.ToLowerInvariant()}", f.Size);
-            else
-            {
-                try
-                {
-                    var info = cache.Get(f) ?? cache.Put(f, await task.ProbeAsync(tools, f.Path, token));
-                    plan = task.Plan(info, options);
-                }
-                catch (ProbeException ex) { plan = TaskHelpers.Failed(f.Path, task.Id, "Couldn't read: " + ex.Message, f.Size); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or System.ComponentModel.Win32Exception)
-                {
-                    plan = TaskHelpers.Failed(f.Path, task.Id, "Couldn't read: " + ex.Message, f.Size);
-                }
-            }
+            var plan = await chain.PlanFileAsync(f, tools, token);
             plans[i] = plan;
             planned?.Invoke(plan);
             int d = Interlocked.Increment(ref done);
             progress?.Invoke(new AnalyzeProgress("Reading tracks", d, scan.Files.Count, f.Rel, null));
         });
-        cache.Save();
+        foreach (var s in chain.Steps) ProbeCache.For(s.Task.Id).Save();
         result.Plans.AddRange(plans.Select(p => p!));
         return result;
+    }
+}
+
+/// <summary>
+/// A chain's in-between files: &lt;root&gt;\.reelprep\work\&lt;id&gt;-&lt;step&gt;\&lt;name&gt;. They keep the video's own name (a task may
+/// read it, e.g. the title) and live on the same drive, so the finished file moves into place with a rename.
+/// </summary>
+public static class WorkFiles
+{
+    public const string DirName = "work";
+
+    public static string Dir(string root) => Path.Join(root, Paths.MetaDirName, DirName);
+
+    public static string NewRun(string root)
+    {
+        Paths.EnsureMetaDir(root);
+        return Path.Join(Dir(root), Guid.NewGuid().ToString("N")[..8]);
+    }
+
+    public static string For(string run, int step, string name)
+    {
+        var dir = $"{run}-{step + 1}";
+        Directory.CreateDirectory(dir);
+        return Path.Join(dir, name);
+    }
+
+    public static void DeleteRun(string run)
+    {
+        var parent = Path.GetDirectoryName(run)!;
+        if (!Directory.Exists(parent)) return;
+        foreach (var d in Directory.EnumerateDirectories(parent, Path.GetFileName(run) + "-*"))
+            try { DeleteTree(d); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Anything left by a run that was cut short (the original was never touched). Returns how many files.</summary>
+    public static int DeleteLeftovers(string root)
+    {
+        var dir = Dir(root);
+        if (!Directory.Exists(dir)) return 0;
+        int n = 0;
+        foreach (var d in Directory.EnumerateDirectories(dir))
+        {
+            try
+            {
+                n += Directory.EnumerateFiles(d, "*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = true }).Count();
+                DeleteTree(d);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return n;
+    }
+
+    private static void DeleteTree(string d)
+    {
+        foreach (var f in Directory.EnumerateFiles(d, "*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = true }))
+        {
+            Paths.ClearReadOnly(f);
+            File.Delete(f);
+        }
+        Directory.Delete(d, recursive: true);
     }
 }
 

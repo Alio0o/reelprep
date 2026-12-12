@@ -1,0 +1,191 @@
+using ReelPrep.Core;
+using ReelPrep.Core.Media;
+using ReelPrep.Core.Run;
+using ReelPrep.Core.Tasks;
+using ReelPrep.Core.Tools;
+
+namespace ReelPrep.Tests;
+
+/// <summary>Several tasks run on each file in one go: the audio converter, then the light cleaner on its result.</summary>
+[Collection("media")]
+public sealed class ChainTests(MediaFixture media)
+{
+    private readonly LightCleanerTask _cleaner = new();
+    private readonly AudioConverterTask _audio = new();
+
+    private bool NoTools() => media.Missing != null && (Environment.GetEnvironmentVariable("REELPREP_SKIP_MEDIA_TESTS") == "1"
+        ? true : throw new InvalidOperationException("Tools not found: " + media.Missing));
+
+    private TaskChain Chain(params IMediaTask[] tasks) =>
+        new(tasks.Select(t => new ChainStep(t, t is AudioConverterTask ? new AudioOptions() : new CleanerOptions())));
+
+    private static FilePlan Plan(AnalyzeResult r, string name) => r.Plans.Single(p => Path.GetFileName(p.Path) == name);
+
+    private async Task<Dictionary<string, FileResult>> RunAll(string root, TaskChain chain, AnalyzeResult r, RunSettings? settings = null)
+    {
+        var runner = new Runner(chain, media.Tools, root, settings ?? new RunSettings { ReadThrough = ReadThroughMode.Always }, null);
+        var results = new Dictionary<string, FileResult>();
+        foreach (var plan in r.Plans) results[Path.GetFileName(plan.Path)] = await runner.RunFileAsync(plan, CancellationToken.None);
+        return results;
+    }
+
+    /// <summary>After the chain, neither task finds anything left to do: each step really worked on the one before.</summary>
+    [Theory]
+    [InlineData("audio,cleaner")]
+    [InlineData("cleaner,audio")]
+    public async Task After_a_chain_each_task_alone_finds_nothing_to_do(string order)
+    {
+        if (NoTools()) return;
+        var root = media.Copy();
+        var tasks = order.Split(',').Select(n => n == "audio" ? (IMediaTask)_audio : _cleaner).ToArray();
+        var chain = Chain(tasks);
+        var r = await Analyzer.AnalyzeAsync(root, chain, media.Tools);
+        Assert.All(r.Plans.Where(p => p.ChangesSomething), p => Assert.Equal(2, p.Stages.Count));
+
+        var results = await RunAll(root, chain, r);
+        foreach (var (name, res) in results.Where(x => x.Value.Outcome == FileOutcome.Failed))
+            Assert.Fail($"{name}: {res.Message}");
+        // What was shown at Analyze is what happened: no step had to be planned differently on the real file.
+        Assert.All(results, x => Assert.DoesNotContain("planned again", x.Value.Message));
+
+        // A step that skips a format the later steps make (audio first, then an AVI turned MKV) is told about in a note.
+        var skipped = r.Plans.Where(p => p.Notes.Any(n => n.Contains("Put it after"))).Select(p => p.OutputPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(order == "audio,cleaner" ? 1 : 0, skipped.Count);
+        foreach (var task in new IMediaTask[] { _audio, _cleaner })
+        {
+            var again = await Analyzer.AnalyzeAsync(root, task, task is AudioConverterTask ? new AudioOptions() : new CleanerOptions(), media.Tools);
+            Assert.All(again.Plans.Where(p => p.ChangesSomething && !skipped.Contains(p.Path)), p => Assert.Fail($"{task.Name} still wants {Path.GetFileName(p.Path)}: {p.Why}"));
+        }
+        // One original kept per replaced file, nothing left in the work folder.
+        int replaced = results.Count(x => x.Value.Outcome == FileOutcome.Replaced);
+        Assert.Equal(replaced, Originals.List(root).Count);
+        Assert.Empty(Directory.Exists(WorkFiles.Dir(root)) ? Directory.EnumerateFiles(WorkFiles.Dir(root), "*", SearchOption.AllDirectories) : []);
+    }
+
+    [Fact]
+    public async Task Analyze_shows_every_step_planned_on_the_result_of_the_one_before()
+    {
+        if (NoTools()) return;
+        var root = media.Copy();
+        var r = await Analyzer.AnalyzeAsync(root, Chain(_cleaner, _audio), media.Tools);
+
+        // The cleaner removes two of three audio tracks; the audio converter only sees the one left.
+        var multi = Plan(r, "Multi Language (2020).mkv");
+        Assert.Equal(FileAction.Rewrite, multi.Action);
+        Assert.Equal(3, multi.Stages[0].Tracks.Count(t => t.Track.Type == TrackType.Audio));
+        Assert.Single(multi.Stages[1].Tracks, t => t.Track.Type == TrackType.Audio);
+        Assert.Contains("Light cleaner", multi.Why);
+
+        // An MP4 becomes an MKV in step 1; step 2 plans for the MKV, and the result goes there.
+        var mp4 = Plan(r, "Phone Clip (2022).mp4");
+        Assert.EndsWith(".mkv", mp4.Stages[1].Path);
+        Assert.EndsWith("Phone Clip (2022).mkv", mp4.OutputPath);
+
+        // AVI: the audio converter doesn't take it, but it does take the MKV the cleaner makes of it.
+        var avi = Plan(r, "Old Rip (2005).avi");
+        Assert.NotEqual(FileAction.NotHandled, avi.Stages[1].Action);
+        Assert.Equal(FileAction.NotHandled, Plan(r, "Windows Media (2004).wmv").Action);
+    }
+
+    [Fact]
+    public async Task A_choice_made_on_a_later_step_is_carried_out()
+    {
+        if (NoTools()) return;
+        var root = media.Copy();
+        var chain = Chain(_audio, _cleaner);
+        var r = await Analyzer.AnalyzeAsync(root, chain, media.Tools);
+        var plan = Plan(r, "Multi Language (2020).mkv");
+
+        // Keep the second audio track, which the cleaner would remove.
+        var second = plan.Stages[1].Tracks.Where(t => t.Track.Type == TrackType.Audio).ElementAt(1);
+        Assert.Equal(TrackAction.Drop, second.Action);
+        var overrides = new IReadOnlyDictionary<int, TrackAction>?[] { null, new Dictionary<int, TrackAction> { [second.Track.Id] = TrackAction.Keep } };
+        plan = chain.Replan(plan, overrides);
+        Assert.Equal(2, plan.Stages[1].Tracks.Count(t => t.Track.Type == TrackType.Audio && t.Kept));
+
+        var res = await new Runner(chain, media.Tools, root, new RunSettings(), null).RunFileAsync(plan, CancellationToken.None);
+        Assert.True(res.Ok, res.Message);
+        var after = await _cleaner.ProbeAsync(media.Tools, res.Output, CancellationToken.None);
+        Assert.Equal(2, after.Audio.Count());
+    }
+
+    [Fact]
+    public async Task A_failing_later_step_leaves_the_original_untouched()
+    {
+        if (NoTools()) return;
+        var root = media.Copy();
+        var chain = new TaskChain([new ChainStep(_audio, new AudioOptions()), new ChainStep(new FailingCleaner(), new CleanerOptions())]);
+        var r = await Analyzer.AnalyzeAsync(root, chain, media.Tools);
+        var plan = Plan(r, "Multi Language (2020).mkv");
+        var before = File.ReadAllBytes(plan.Path);
+        var modified = File.GetLastWriteTimeUtc(plan.Path);
+
+        var res = await new Runner(chain, media.Tools, root, new RunSettings(), null).RunFileAsync(plan, CancellationToken.None);
+
+        Assert.Equal(FileOutcome.Failed, res.Outcome);
+        Assert.Contains("original stays as it was", res.Message);
+        Assert.Equal(before, File.ReadAllBytes(plan.Path));
+        Assert.Equal(modified, File.GetLastWriteTimeUtc(plan.Path));
+        Assert.Empty(Originals.List(root));
+        Assert.Empty(Directory.EnumerateFiles(WorkFiles.Dir(root), "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Leftovers_of_a_stopped_chain_are_removed_at_analyze()
+    {
+        if (NoTools()) return;
+        var root = media.Copy();
+        var left = WorkFiles.For(WorkFiles.NewRun(root), 0, "Half (2020).mkv");
+        File.WriteAllText(left, "unfinished");
+        var r = await Analyzer.AnalyzeAsync(root, Chain(_audio, _cleaner), media.Tools);
+        Assert.False(File.Exists(left));
+        Assert.Contains(r.Recovered, l => l.Contains(".reelprep\\work"));
+        Assert.DoesNotContain(r.Plans, p => p.Path.Contains("Half"));
+    }
+
+    [Fact]
+    public void Predicted_tracks_follow_drops_conversions_and_labels()
+    {
+        Track T(int id, TrackType type, int idx, string codec, string? name = null) =>
+            new() { Id = id, Type = type, TypeIndex = idx, Codec = codec, Name = name, Channels = type == TrackType.Audio ? 6 : 0 };
+        var info = new MediaInfo
+        {
+            Path = @"C:\v\Film.mp4", Container = "MP4/QuickTime", DurationSeconds = 100, Title = "junk", GlobalTagEntries = 3,
+            Tracks = [T(0, TrackType.Video, 0, "HEVC"), T(1, TrackType.Audio, 0, "DTS", "Spanish"), T(2, TrackType.Audio, 1, "DTS", "English DTS"), T(3, TrackType.Subtitle, 0, "SRT")],
+        };
+        var plan = new FilePlan
+        {
+            Path = info.Path, TaskId = "x", Info = info, Action = FileAction.Rewrite, Why = "", OutputPath = @"C:\v\Film.mkv",
+            NewTitle = "Film", RemoveTags = true, EstimatedSize = 1000,
+            Tracks =
+            [
+                new TrackChange { Track = info.Tracks[1], Action = TrackAction.Drop, Recommended = TrackAction.Drop, Why = "" },
+                new TrackChange { Track = info.Tracks[2], Action = TrackAction.Convert, Recommended = TrackAction.Convert, Why = "", TargetCodec = "ac3", TargetKbps = 640, TargetChannels = 6, NewName = "English" },
+            ],
+        };
+        var after = PlanEffects.Apply(info, plan);
+        Assert.Equal(@"C:\v\Film.mkv", after.Path);
+        Assert.True(after.IsMatroska);
+        Assert.Equal("Film", after.Title);
+        Assert.False(after.HasTags);
+        var audio = Assert.Single(after.Audio);
+        Assert.Equal((0, "ac3", 640_000L, "English"), (audio.TypeIndex, audio.Codec, audio.BitRate, audio.Name));
+        Assert.Single(after.Subtitles);
+    }
+
+    /// <summary>The light cleaner, whose check always fails.</summary>
+    private sealed class FailingCleaner : IMediaTask
+    {
+        private readonly LightCleanerTask _inner = new();
+        public string Id => "failing-cleaner";
+        public string Name => "Failing cleaner";
+        public string Description => "";
+        public IReadOnlyList<ToolId> AnalyzeTools => _inner.AnalyzeTools;
+        public IReadOnlyList<ToolId> RunTools => _inner.RunTools;
+        public bool Handles(string extension) => _inner.Handles(extension);
+        public Task<MediaInfo> ProbeAsync(ToolSet tools, string path, CancellationToken ct) => _inner.ProbeAsync(tools, path, ct);
+        public FilePlan Plan(MediaInfo info, object options, IReadOnlyDictionary<int, TrackAction>? overrides = null) => _inner.Plan(info, options, overrides);
+        public IReadOnlyList<ToolStep> Steps(FilePlan plan, object options, string target) => _inner.Steps(plan, options, target);
+        public VerifyResult Verify(FilePlan plan, MediaInfo output) => VerifyResult.Fail("made to fail");
+    }
+}

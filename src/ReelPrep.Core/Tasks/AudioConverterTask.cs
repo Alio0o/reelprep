@@ -121,6 +121,8 @@ public sealed partial class AudioConverterTask : IMediaTask
             Path = info.Path, TaskId = Id, Info = info, Action = action, Why = why2, Tracks = changes,
             NewTitle = action == FileAction.Rewrite && info.Title != TaskHelpers.CleanTitle(info.Path) ? TaskHelpers.CleanTitle(info.Path) : null,
             OutputPath = info.Path, Size = info.Size, EstimatedSize = Math.Max(0, estimate), Notes = notes.Distinct().ToList(),
+            // ffmpeg carries the tags over (and adds its own); only a tag-free MKV comes out tag-free.
+            TagsAfter = action == FileAction.Rewrite ? info.HasTags || !info.IsMatroska : null,
         };
     }
 
