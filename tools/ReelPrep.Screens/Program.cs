@@ -26,6 +26,8 @@ internal static class Program
         }
         if (args.Length == 2 && args[0] == "--analyze")
             return AnalyzeOnly(Path.GetFullPath(args[1]));
+        if (args.Length == 2 && args[0] == "--run-cleaner")
+            return RunCleaner(Path.GetFullPath(args[1]));
         if (args.Length != 2)
         {
             Console.Error.WriteLine("Usage: ReelPrep.Screens <output dir> <test media dir>");
@@ -146,6 +148,33 @@ internal static class Program
                 string.Join(", ", result.Plans.GroupBy(p => p.Action).Select(g => $"{g.Count()} {g.Key}")));
         }
         return 0;
+    }
+
+    /// <summary>Analyze, then run the light cleaner on every file that needs it (defaults; originals kept), with the
+    /// same runner and report the app uses.</summary>
+    private static int RunCleaner(string folder)
+    {
+        var tools = new Core.Tools.ToolSet();
+        tools.RefreshAsync().GetAwaiter().GetResult();
+        var task = new LightCleanerTask();
+        var options = new CleanerOptions();
+        var settings = new Core.Run.RunSettings();
+        var result = Core.Run.Analyzer.AnalyzeAsync(folder, task, options, tools, _ => { }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+        var todo = result.Plans.Where(p => p.ChangesSomething).ToList();
+        var start = DateTime.Now;
+        using var report = new Core.Run.RunReport(task.Name, folder, Core.Run.Runner.Describe(task, options, settings), start);
+        Console.WriteLine($"Report: {report.Dir}");
+        var runner = new Core.Run.Runner(task, options, tools, folder, settings, report);
+        int failed = 0;
+        foreach (var plan in todo)
+        {
+            var t = DateTime.Now;
+            var r = runner.RunFileAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+            if (!r.Ok) failed++;
+            Console.WriteLine($"{r.Outcome,-9} {(DateTime.Now - t).TotalSeconds,5:0.0}s  {Path.GetFileName(plan.Path)}  {r.Message}");
+        }
+        Console.WriteLine($"{todo.Count - failed} of {todo.Count} done, {failed} failed, in {(DateTime.Now - start).TotalSeconds:0.0}s");
+        return failed == 0 ? 0 : 1;
     }
 
     private static void Wait(Task task)
