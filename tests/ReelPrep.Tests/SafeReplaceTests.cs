@@ -135,4 +135,13 @@ public sealed class SafeReplaceTests : IDisposable
     [InlineData("Director's commentary", false)]
     public void Stale_audio_titles_are_spotted(string title, bool stale) =>
         Assert.Equal(stale, Core.Tasks.AudioConverterTask.StaleTitle(title));
+
+    [Theory]
+    [InlineData(@"D:\m\Movie.Name.2020.mkv", "Movie Name 2020")]
+    [InlineData(@"D:\m\Movie_Name_2020.mkv", "Movie Name 2020")]
+    [InlineData(@"D:\m\Shimoneta - S01E04 - The Saying Goes... Love Is Justice.mkv", "Shimoneta - S01E04 - The Saying Goes... Love Is Justice")]
+    [InlineData(@"D:\m\Mr. Robot (2015).mkv", "Mr. Robot (2015)")]
+    [InlineData(@"D:\m\Two  Spaces.mkv", "Two Spaces")]
+    public void Titles_come_from_the_file_name(string path, string title) =>
+        Assert.Equal(title, Core.Tasks.TaskHelpers.CleanTitle(path));
 }

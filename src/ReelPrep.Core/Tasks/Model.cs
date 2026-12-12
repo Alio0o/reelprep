@@ -149,11 +149,13 @@ public interface IMediaTask
 
 public static class TaskHelpers
 {
-    /// <summary>"Movie.Name_2020" → "Movie Name 2020" (the scripts' title rule).</summary>
+    /// <summary>The title a file should carry: its name. Scene-style names with no spaces ("Movie.Name.2020") get their
+    /// dots and underscores turned into spaces; names that already have spaces are kept as written ("Goes... Love").</summary>
     public static string CleanTitle(string path)
     {
         var name = System.IO.Path.GetFileNameWithoutExtension(path);
-        return System.Text.RegularExpressions.Regex.Replace(name, @"[_\.]+", " ").Trim();
+        if (!name.Contains(' ')) name = System.Text.RegularExpressions.Regex.Replace(name, @"[_\.]+", " ");
+        return System.Text.RegularExpressions.Regex.Replace(name, @"\s+", " ").Trim();
     }
 
     public static FilePlan NotHandled(string path, string taskId, string why, long size = 0) => new()

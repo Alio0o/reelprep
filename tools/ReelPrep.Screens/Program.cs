@@ -24,6 +24,8 @@ internal static class Program
             IconMaker.Write(Path.GetFullPath(args[1]));
             return 0;
         }
+        if (args.Length == 2 && args[0] == "--analyze")
+            return AnalyzeOnly(Path.GetFullPath(args[1]));
         if (args.Length != 2)
         {
             Console.Error.WriteLine("Usage: ReelPrep.Screens <output dir> <test media dir>");
@@ -118,6 +120,31 @@ internal static class Program
         picker.Close();
 
         foreach (var line in vm.Activity) Console.WriteLine("  | " + line);
+        return 0;
+    }
+
+    /// <summary>Analyze only (reads, changes nothing): prints each file's plan for both tasks.</summary>
+    private static int AnalyzeOnly(string folder)
+    {
+        var tools = new Core.Tools.ToolSet();
+        tools.RefreshAsync().GetAwaiter().GetResult();
+        foreach (var (task, options) in new (IMediaTask, object)[] { (new LightCleanerTask(), new CleanerOptions()), (new AudioConverterTask(), new AudioOptions()) })
+        {
+            Console.WriteLine($"===== {task.Name}");
+            var started = DateTime.Now;
+            var result = Core.Run.Analyzer.AnalyzeAsync(folder, task, options, tools, _ => { }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+            foreach (var line in result.Recovered) Console.WriteLine("  recovered: " + line);
+            foreach (var p in result.Plans)
+            {
+                Console.WriteLine($"\n{Path.GetFileName(p.Path)}\n  {p.Action}: {p.Why}");
+                if (p.Info != null)
+                    foreach (var t in p.Tracks) Console.WriteLine($"    [{t.Track.Describe()}] -> {t.ActionText}");
+                foreach (var c in p.Changes()) Console.WriteLine("    * " + c);
+                foreach (var n in p.Notes) Console.WriteLine("    note: " + n);
+            }
+            Console.WriteLine($"\n  {result.Plans.Count} files in {(DateTime.Now - started).TotalSeconds:0.0}s: " +
+                string.Join(", ", result.Plans.GroupBy(p => p.Action).Select(g => $"{g.Count()} {g.Key}")));
+        }
         return 0;
     }
 
