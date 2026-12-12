@@ -154,7 +154,11 @@ public sealed partial class AudioConverterTask : IMediaTask
         }
         a.AddRange(["-metadata", "title=" + (plan.NewTitle ?? info.Title ?? TaskHelpers.CleanTitle(plan.Path))]);
         a.AddRange(["-max_muxing_queue_size", "4096", "-progress", "pipe:1", "-nostats", "-f", mp4 ? "mp4" : "matroska", target]);
-        return [new ToolStep(ToolId.Ffmpeg, a, ProgressKind.Ffmpeg)];
+        var steps = new List<ToolStep> { new(ToolId.Ffmpeg, a, ProgressKind.Ffmpeg) };
+        // ffmpeg's Matroska writer adds tags of its own (ENCODER, and DURATION on every track). A file that had none,
+        // like one the light cleaner tidied, should come out with none: they'd only be cleaned up again.
+        if (!mp4 && !info.HasTags) steps.Add(new ToolStep(ToolId.Mkvpropedit, [target, "--tags", "all:"], ProgressKind.None, Optional: true));
+        return steps;
     }
 
     public VerifyResult Verify(FilePlan plan, MediaInfo output)

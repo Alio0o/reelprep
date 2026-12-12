@@ -144,4 +144,38 @@ public sealed class SafeReplaceTests : IDisposable
     [InlineData(@"D:\m\Two  Spaces.mkv", "Two Spaces")]
     public void Titles_come_from_the_file_name(string path, string title) =>
         Assert.Equal(title, Core.Tasks.TaskHelpers.CleanTitle(path));
+
+    [Fact]
+    public void Kept_twice_on_one_day_both_go_back_under_their_own_name()
+    {
+        var root = Directory.CreateTempSubdirectory("rp-kept").FullName;
+        try
+        {
+            var film = Path.Join(root, "Film (2).mkv");
+            var now = new DateTime(2026, 12, 12, 10, 0, 0);
+            void Keep(string content)
+            {
+                File.WriteAllText(film, content);
+                var dest = Core.Run.Originals.Destination(root, film, now);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Move(film, dest);
+            }
+            Keep("v1");
+            Keep("v2");
+            File.WriteAllText(film, "v3");
+
+            var kept = Core.Run.Originals.List(root);
+            Assert.Equal(2, kept.Count);
+            Assert.All(kept, k => Assert.Equal(film, k.OriginalPath));
+
+            // Put v2 back: v3 is kept instead, and every kept file still belongs at "Film (2).mkv".
+            Core.Run.Originals.Restore(kept.Single(k => File.ReadAllText(k.FullPath) == "v2"), now);
+            Assert.Equal("v2", File.ReadAllText(film));
+            var after = Core.Run.Originals.List(root);
+            Assert.Equal(["v1", "v3"], after.Select(k => File.ReadAllText(k.FullPath)).Order());
+            Assert.All(after, k => Assert.Equal(film, k.OriginalPath));
+            Assert.Single(Directory.GetFiles(root)); // nothing left over beside the film
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }

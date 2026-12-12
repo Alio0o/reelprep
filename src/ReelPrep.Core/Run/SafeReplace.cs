@@ -50,15 +50,7 @@ public static class SafeReplace
             if (readOnly) Paths.SetReadOnly(original);
             throw;
         }
-        if (preserveTimes)
-        {
-            try
-            {
-                File.SetCreationTimeUtc(final, created);
-                File.SetLastWriteTimeUtc(final, modified);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        if (preserveTimes) Paths.SetTimes(final, modified, created);
         if (readOnly)
         {
             Paths.SetReadOnly(final);

@@ -109,7 +109,8 @@ public sealed class FilePlan
 }
 
 /// <summary>One run of a tool, writing to <c>target</c>.</summary>
-public sealed record ToolStep(ToolId Tool, IReadOnlyList<string> Args, ProgressKind Progress);
+/// <summary>One tool run. An optional step is skipped when its tool isn't installed.</summary>
+public sealed record ToolStep(ToolId Tool, IReadOnlyList<string> Args, ProgressKind Progress, bool Optional = false);
 
 public enum ProgressKind { None, Mkvmerge, Ffmpeg }
 

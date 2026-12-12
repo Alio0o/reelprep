@@ -115,7 +115,7 @@ public static class MkvMergeProbe
 public static class FfprobeProbe
 {
     private const string Entries =
-        "format=duration,format_name:format_tags=title:" +
+        "format=duration,format_name:format_tags:" +
         "stream=index,codec_type,codec_name,channels,channel_layout,bit_rate:stream_tags:" +
         "stream_disposition=default,forced,hearing_impaired,comment,attached_pic";
 
@@ -178,8 +178,17 @@ public static class FfprobeProbe
         var durationText = MkvMergeProbe.Str(format, "duration");
         double.TryParse(durationText, NumberStyles.Float, CultureInfo.InvariantCulture, out var duration);
         var ftags = format.ValueKind == JsonValueKind.Object && format.TryGetProperty("tags", out var ft) ? ft : default;
+        // Tags in the Matroska sense: ffprobe also lists a track's name and language, the file title and the muxer
+        // as tags, which aren't.
+        static bool Real(string key, params string[] notTags) => !notTags.Any(n => key.Equals(n, StringComparison.OrdinalIgnoreCase));
+        int globalTags = ftags.ValueKind == JsonValueKind.Object
+            ? ftags.EnumerateObject().Count(p => Real(p.Name, "title", "encoder", "creation_time", "major_brand", "minor_version", "compatible_brands"))
+            : 0;
+        int trackTags = tracks.Sum(t => t.TagKeys.Count(k => Real(k, "language", "title", "handler_name", "vendor_id", "creation_time")));
         return new MediaInfo
         {
+            GlobalTagEntries = globalTags,
+            TrackTagEntries = trackTags,
             Path = path,
             Size = size,
             ModifiedUtc = modified,

@@ -21,6 +21,14 @@ public static class Originals
     public static string Dir(string root) => Path.Join(root, Paths.MetaDirName, DirName);
 
     /// <summary>Where an original goes today; a number is added when the name is already taken.</summary>
+    /// <summary>Added before the extension when the same file is kept twice on one day ("Name.reelprep-kept-2.mkv").
+    /// Distinct on purpose: a plain " (2)" can't be told apart from a real name like "Film (2)".</summary>
+    private const string ClashMark = ".reelprep-kept-";
+
+    /// <summary>The library path a kept file belongs at: its path in the day folder without the clash mark.</summary>
+    internal static string WithoutClashMark(string rel) =>
+        System.Text.RegularExpressions.Regex.Replace(rel, @"\.reelprep-kept-\d+(?=\.[^.\\]+$|$)", "");
+
     public static string Destination(string root, string original, DateTime now)
     {
         var rel = Paths.Relative(root, original);
@@ -31,7 +39,7 @@ public static class Originals
         var ext = Path.GetExtension(dest);
         for (int i = 2; ; i++)
         {
-            var d = $"{stem} ({i}){ext}";
+            var d = $"{stem}{ClashMark}{i}{ext}";
             if (!File.Exists(d)) return d;
         }
     }
@@ -46,7 +54,7 @@ public static class Originals
             if (!DateTime.TryParseExact(Path.GetFileName(dayDir), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) continue;
             foreach (var f in Directory.EnumerateFiles(dayDir, "*", SearchOption.AllDirectories))
             {
-                try { list.Add(new KeptOriginal(root, day, Path.GetRelativePath(dayDir, f), new FileInfo(f).Length, f)); }
+                try { list.Add(new KeptOriginal(root, day, WithoutClashMark(Path.GetRelativePath(dayDir, f)), new FileInfo(f).Length, f)); }
                 catch (IOException) { }
             }
         }
@@ -92,6 +100,27 @@ public static class Originals
     public static string Restore(KeptOriginal k, DateTime now)
     {
         var target = k.OriginalPath;
+        // Out of the kept folder first, so the file it replaces can take its place there under the same name.
+        // Not the partial suffix: those are deleted at the next analyze, and this is the original.
+        var holding = Path.Join(Path.GetDirectoryName(target)!, "." + Path.GetFileName(target) + ".reelprep-restoring");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        if (File.Exists(holding)) throw new IOException($"{holding} is left over from an earlier restore that was cut short. Check it before trying again.");
+        File.Move(k.FullPath, holding);
+        try
+        {
+            MoveCurrentAside(k, target, now);
+        }
+        catch
+        {
+            File.Move(holding, k.FullPath); // nothing changed in the library: put the kept file back where it was
+            throw;
+        }
+        File.Move(holding, target);
+        return target;
+    }
+
+    private static void MoveCurrentAside(KeptOriginal k, string target, DateTime now)
+    {
         if (File.Exists(target))
         {
             var aside = Destination(k.Root, target, now);
@@ -107,8 +136,5 @@ public static class Originals
             Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
             File.Move(mkv, aside);
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Move(k.FullPath, target);
-        return target;
     }
 }

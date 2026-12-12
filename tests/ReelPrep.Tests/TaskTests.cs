@@ -195,6 +195,40 @@ public sealed class TaskTests(MediaFixture media)
         finally { ProbeCache.Enabled = true; }
     }
 
+    /// <summary>Seen on a real NAS season: cleaner first, then the audio converter. ffmpeg used to add ENCODER and
+    /// DURATION tags, so the cleaner then wanted to edit every converted file again.</summary>
+    [Fact]
+    public async Task Converting_audio_after_cleaning_leaves_nothing_to_clean()
+    {
+        if (NoTools()) return;
+        var root = media.Copy();
+        ProbeCache.Enabled = false;
+        try
+        {
+            var cleanerOptions = new CleanerOptions();
+            var cleaned = await Analyze(root, _cleaner, cleanerOptions);
+            var cleanRunner = new Runner(_cleaner, cleanerOptions, media.Tools, root, new RunSettings { ReadThrough = ReadThroughMode.Off }, null);
+            foreach (var plan in cleaned.Plans.Where(p => p.ChangesSomething))
+                Assert.True((await cleanRunner.RunFileAsync(plan, CancellationToken.None)).Ok, plan.Path);
+
+            var audioOptions = new AudioOptions();
+            var audio = await Analyze(root, _audio, audioOptions);
+            var converted = audio.Plans.Where(p => p.ChangesSomething && p.Info!.IsMatroska).ToList();
+            Assert.NotEmpty(converted);
+            var audioRunner = new Runner(_audio, audioOptions, media.Tools, root, new RunSettings { ReadThrough = ReadThroughMode.Off }, null);
+            foreach (var plan in converted)
+                Assert.True((await audioRunner.RunFileAsync(plan, CancellationToken.None)).Ok, plan.Path);
+
+            var again = await Analyze(root, _cleaner, cleanerOptions);
+            foreach (var plan in converted)
+            {
+                var p = again.Plans.Single(x => x.Path == plan.OutputPath);
+                Assert.True(p.Action == FileAction.NoChange, $"{Path.GetFileName(p.Path)}: {p.Why}");
+            }
+        }
+        finally { ProbeCache.Enabled = true; }
+    }
+
     [Fact]
     public async Task A_failing_tool_leaves_the_original_alone()
     {

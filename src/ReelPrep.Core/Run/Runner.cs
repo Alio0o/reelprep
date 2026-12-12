@@ -135,8 +135,10 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
         DeleteQuietly(temp);
         foreach (var step in task.Steps(plan, options, temp))
         {
+            if (step.Optional && !tools.Has(step.Tool)) continue;
             var r = await RunToolAsync(plan, rel, step, "Writing", ct);
-            bool ok = step.Tool == ToolId.Mkvmerge ? r.ExitCode is 0 or 1 : r.ExitCode == 0;
+            // MKVToolNix's exit code 1 means "done, with warnings".
+            bool ok = step.Tool is ToolId.Mkvmerge or ToolId.Mkvpropedit ? r.ExitCode is 0 or 1 : r.ExitCode == 0;
             if (!ok) return new FileResult(FileOutcome.Failed, ToolError(step.Tool, r), plan.Path, plan.Size);
         }
         if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
@@ -235,7 +237,7 @@ public sealed partial class Runner(IMediaTask task, object options, ToolSet tool
 
     private static void TrySetModified(string path, DateTime utc)
     {
-        try { File.SetLastWriteTimeUtc(path, utc); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        Paths.SetTimes(path, utc);
     }
 
     private static void DeleteQuietly(string path)

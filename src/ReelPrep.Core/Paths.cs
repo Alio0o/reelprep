@@ -74,6 +74,43 @@ public static class Paths
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetDiskFreeSpaceEx(string directory, out ulong freeToCaller, out ulong total, out ulong totalFree);
 
+    /// <summary>
+    /// Puts a file's dates back after a tool wrote to it. On a network share the plain way doesn't stick: Windows
+    /// keeps the tool's file handle open on the server for a while after the tool exits, and when that handle finally
+    /// closes the server stamps the time of the write over the date we set (seen on a Samba NAS). Opening the file
+    /// exclusively makes Windows close that handle first; the dates are then set through our own handle, which has
+    /// written nothing, so they stay. Returns false when the dates couldn't be set.
+    /// </summary>
+    public static bool SetTimes(string path, DateTime modifiedUtc, DateTime? createdUtc = null)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                if (createdUtc is { } c) File.SetCreationTimeUtc(handle, c);
+                File.SetLastWriteTimeUtc(handle, modifiedUtc);
+                return true;
+            }
+            catch (IOException) when (attempt < 20)
+            {
+                Thread.Sleep(250); // still in use (a scanner, Plex reading it): try again for a few seconds
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // No write access to the content (read-only file): set the dates the ordinary way.
+                try
+                {
+                    if (createdUtc is { } c) File.SetCreationTimeUtc(path, c);
+                    File.SetLastWriteTimeUtc(path, modifiedUtc);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+            }
+            catch (IOException) { return false; }
+        }
+    }
+
     /// <summary>Clears read-only so the file can be renamed or deleted. Returns whether it was set.</summary>
     public static bool ClearReadOnly(string path)
     {
