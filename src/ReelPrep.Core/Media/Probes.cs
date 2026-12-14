@@ -183,6 +183,8 @@ public static class FfprobeProbe
                     HearingImpaired = MkvMergeProbe.Long(disp, "hearing_impaired") == 1,
                     Commentary = MkvMergeProbe.Long(disp, "comment") == 1,
                     AttachedPicture = MkvMergeProbe.Long(disp, "attached_pic") == 1,
+                    AttachmentName = Tag(tags, "filename"),
+                    AttachmentMime = Tag(tags, "mimetype"),
                     TagKeys = tagKeys,
                 });
             }

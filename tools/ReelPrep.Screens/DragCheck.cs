@@ -44,7 +44,78 @@ internal static class DragCheck
             Console.WriteLine($"{(ok ? "OK " : "BAD")} drag {column,-6} {dx,4:+0;-0} px → edges moved: {string.Join(", ", moved)}");
         }
         window.CaptureRenderedFrame()?.Save(Path.Join(outDir, "drag-check.png"));
+        bad += FollowCheck(window, vm, outDir);
         bad += BringBackCheck(media);
+        return bad;
+    }
+
+    /// <summary>
+    /// During a run the list follows the file being worked on and keeps it in the middle (or its folder, when that's
+    /// collapsed); scrolling the list yourself pauses the following.
+    /// </summary>
+    private static int FollowCheck(Window window, MainWindowViewModel vm, string outDir)
+    {
+        int bad = 0;
+        void Report(bool ok, string what) { if (!ok) bad++; Console.WriteLine($"{(ok ? "OK " : "BAD")} {what}"); }
+        var mw = (ReelPrep.App.Views.MainWindow)window;
+        var list = window.FindControl<ListBox>("ResultsList")!;
+        var results = vm.Results!;
+        var oldHeight = window.Height;
+        window.Height = 640;
+        foreach (var f in results.Rows.OfType<FolderRow>().ToList()) f.IsExpanded = true;
+        Render();
+        var sv = list.FindDescendantOfType<ScrollViewer>()!;
+        var files = results.Rows.OfType<FileRow>().ToList();
+        Report(sv.Extent.Height > sv.Viewport.Height * 1.5, $"The list is taller than its window ({results.Rows.Count} rows, {sv.Extent.Height:F0} px in {sv.Viewport.Height:F0} px)");
+
+        double Centre(ResultRow r)
+        {
+            var c = list.ContainerFromIndex(results.Rows.IndexOf(r));
+            if (c == null) return double.NaN;
+            return c.TranslatePoint(new Point(0, c.Bounds.Height / 2), sv)!.Value.Y;
+        }
+        void Follow(FileRow r) { mw.FollowRow(r); for (int i = 0; i < 4; i++) Render(); }
+
+        sv.Offset = default;
+        Render();
+        var middle = files[files.Count / 2];
+        Follow(middle);
+        double off = Centre(middle) - sv.Viewport.Height / 2;
+        Report(Math.Abs(off) < 20, $"Following a file halfway down puts it in the middle of the list ({off:+0;-0;0} px from the centre)");
+        window.CaptureRenderedFrame()?.Save(Path.Join(outDir, "follow-check.png"));
+
+        var last = files[^1];
+        Follow(last);
+        bool atEnd = Math.Abs(sv.Offset.Y - (sv.Extent.Height - sv.Viewport.Height)) < 1.5;
+        Report(atEnd && Centre(last) is var y && y > 0 && y < sv.Viewport.Height, "The last file: the list scrolls to the end and the file is in view");
+
+        // Scrolling the list yourself pauses the following.
+        var at = list.TranslatePoint(new Point(list.Bounds.Width / 2, list.Bounds.Height / 2), window)!.Value;
+        window.MouseWheel(at, new Vector(0, 3));
+        Render();
+        var mine = sv.Offset;
+        Follow(files[0]);
+        Report(sv.Offset == mine, "After scrolling the list yourself, the next file doesn't move it");
+        mw.ResumeFollowing();
+        Follow(files[0]);
+        Report(sv.Offset != mine && Centre(files[0]) is var c0 && c0 > 0 && c0 < sv.Viewport.Height, "Once the pause is over, it follows again");
+
+        // A file in a collapsed folder: the folder is followed.
+        var folder = results.Rows.OfType<FolderRow>().LastOrDefault(f => results.Rows.OfType<FileRow>().Any(x => x.Parent == f));
+        if (folder != null)
+        {
+            var inside = results.Rows.OfType<FileRow>().Last(x => x.Parent == folder);
+            folder.IsExpanded = false;
+            Render();
+            sv.Offset = default;
+            Render();
+            Follow(inside);
+            double fy = Centre(folder);
+            Report(!double.IsNaN(fy) && fy > 0 && fy < sv.Viewport.Height, $"A file in a collapsed folder: its folder “{folder.Name}” is brought into view");
+            folder.IsExpanded = true;
+        }
+        window.Height = oldHeight;
+        Render();
         return bad;
     }
 

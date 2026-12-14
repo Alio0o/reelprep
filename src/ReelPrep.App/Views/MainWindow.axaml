@@ -512,7 +512,7 @@
                         <Border Grid.Row="2" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,0">
                             <Panel>
                                 <TextBlock Classes="secondary" Text="{Binding EmptyText}" HorizontalAlignment="Center" Margin="0,40" IsVisible="{Binding !HasRows}" />
-                                <ListBox Classes="tree" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
+                                <ListBox x:Name="ResultsList" Classes="tree" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
                                     <ListBox.DataTemplates>
                                         <!-- Folder -->
                                         <DataTemplate DataType="vm:FolderRow">

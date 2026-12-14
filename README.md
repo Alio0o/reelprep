@@ -91,7 +91,8 @@ uninstall it. No admin rights needed. `ReelPrep.exe --install` and `--uninstall`
    folder again. A file not seen for about 6 months is forgotten; File → **Forget saved analyses and analyze afresh**
    starts over.
 3. Look through the tree, change anything you like, and press **Run** (F7). Each file shows its own progress; **Stop**
-   (Esc) throws away only the file being written.
+   (Esc) throws away only the file being written. The list follows the file being worked on and keeps it in the
+   middle; scroll or click in the list yourself and it stops following for 30 seconds.
 
 ![Running: overall progress, data written, and each file's progress in the tree](docs/images/4-running.png)
 

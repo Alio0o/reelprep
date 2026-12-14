@@ -308,16 +308,31 @@ public sealed partial class LightCleanerTask : IMediaTask
             if (c.NewName != null) args.AddRange(["--track-name", $"{c.Track.Id}:{c.NewName}"]);
             if (c.NewLanguage != null) args.AddRange(["--language", $"{c.Track.Id}:{c.NewLanguage}"]);
         }
+        // mkvmerge writes video, then audio, then subtitles, whatever order the source had them in. Say so outright,
+        // so the result is the same with every mkvmerge version and the check knows what to expect.
+        var order = OutputOrder(plan);
+        if (!order.SequenceEqual(plan.Tracks.Where(c => c.Kept)))
+            args.AddRange(["--track-order", string.Join(",", order.Select(c => $"0:{c.Track.Id}"))]);
         // Never --no-attachments: embedded fonts stay. Nothing is re-encoded: mkvmerge copies the streams.
         args.Add(plan.Path);
         return [new ToolStep(ToolId.Mkvmerge, args, ProgressKind.Mkvmerge)];
+    }
+
+    /// <summary>The kept tracks in the order a rewrite writes them: video, audio, subtitles, then anything else,
+    /// each group in its original order. A header edit leaves the order as it was.</summary>
+    internal static List<TrackChange> OutputOrder(FilePlan plan)
+    {
+        var kept = plan.Tracks.Where(c => c.Kept).ToList();
+        if (plan.Action != FileAction.Rewrite) return kept;
+        static int Rank(TrackType t) => t switch { TrackType.Video => 0, TrackType.Audio => 1, TrackType.Subtitle => 2, _ => 3 };
+        return kept.Select((c, i) => (c, i)).OrderBy(x => Rank(x.c.Track.Type)).ThenBy(x => x.i).Select(x => x.c).ToList();
     }
 
     public VerifyResult Verify(FilePlan plan, MediaInfo output)
     {
         var input = plan.Info!;
         if (!output.IsMatroska) return VerifyResult.Fail($"The result is {output.Container}, not Matroska.");
-        var kept = plan.Tracks.Where(c => c.Kept).ToList();
+        var kept = OutputOrder(plan);
         if (output.Tracks.Count != kept.Count)
             return VerifyResult.Fail($"Expected {kept.Count} tracks, found {output.Tracks.Count}.");
         for (int i = 0; i < kept.Count; i++)

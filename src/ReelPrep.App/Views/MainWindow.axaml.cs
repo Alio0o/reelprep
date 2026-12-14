@@ -31,6 +31,11 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => { if (Vm != null) Vm.IsDropTarget = false; });
         AddHandler(DragDrop.DropEvent, OnDrop);
+        // Scrolling or clicking in the list yourself pauses the following for a while, so it doesn't pull the list
+        // away from what you're reading.
+        ResultsList.AddHandler(PointerWheelChangedEvent, (_, _) => PauseFollowing(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        ResultsList.AddHandler(PointerPressedEvent, (_, _) => PauseFollowing(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        ResultsList.AddHandler(KeyDownEvent, (_, _) => PauseFollowing(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
     }
 
     // ---------- dropping a folder on the window ----------
@@ -164,6 +169,34 @@ public partial class MainWindow : Window
         vm.KeptOriginalsDialog = kept => new KeptOriginalsWindow(kept).ShowDialog(this);
         vm.OptionsDialog = main => OptionsWindow.Edit(this, main);
         vm.Activity.CollectionChanged += OnActivityChanged;
+        vm.RunFileStarted += row => Avalonia.Threading.Dispatcher.UIThread.Post(() => FollowRow(row));
+    }
+
+    // ---------- following the file being worked on ----------
+
+    internal static readonly TimeSpan FollowPause = TimeSpan.FromSeconds(30);
+    private DateTime _followPausedUntil;
+
+    private void PauseFollowing() => _followPausedUntil = DateTime.UtcNow + FollowPause;
+    internal void ResumeFollowing() => _followPausedUntil = default;
+
+    /// <summary>Scrolls the list so the file being worked on (or its folder, when that's collapsed) sits in the
+    /// middle: finished files above it, the next ones below.</summary>
+    internal void FollowRow(FileRow row)
+    {
+        if (DateTime.UtcNow < _followPausedUntil || Vm?.Results is not { } results) return;
+        ResultRow? target = row;
+        while (target != null && !results.Rows.Contains(target)) target = target.Parent;
+        if (target == null) return;
+        int index = results.Rows.IndexOf(target);
+        ResultsList.ScrollIntoView(index);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (Avalonia.VisualTree.VisualExtensions.FindDescendantOfType<ScrollViewer>(ResultsList) is not { } sv) return;
+            if (ResultsList.ContainerFromIndex(index) is not { } item || item.TranslatePoint(default, sv) is not { } at) return;
+            double y = sv.Offset.Y + at.Y - (sv.Viewport.Height - item.Bounds.Height) / 2;
+            sv.Offset = new Vector(sv.Offset.X, Math.Clamp(y, 0, Math.Max(0, sv.Extent.Height - sv.Viewport.Height)));
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private async Task<string?> PickExe(string title)

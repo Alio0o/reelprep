@@ -142,8 +142,20 @@ public sealed partial class AudioConverterTask : IMediaTask
     {
         var info = plan.Info!;
         bool mp4 = !info.IsMatroska;
+        var steps = new List<ToolStep>();
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-i", plan.Path, "-map", "0" };
         if (mp4) a.AddRange(["-map", "-0:d?"]); // MP4 timecode/data streams can't be copied back
+        // A cover picture in an MKV is an attachment that ffmpeg shows as a video stream, and its Matroska writer
+        // refuses to copy it ("Received a packet for an attachment stream"). So: save each picture next to the
+        // result, leave it out of the ffmpeg pass, and attach it again with mkvpropedit afterwards.
+        var pictures = mp4 ? [] : CoverPictures(info, target);
+        foreach (var (track, file, _, _) in pictures)
+        {
+            steps.Add(new ToolStep(ToolId.Ffmpeg,
+                ["-hide_banner", "-nostdin", "-y", "-i", plan.Path, "-map", $"0:{track.Id}", "-c", "copy", "-frames:v", "1", "-f", "image2", "-update", "1", file],
+                ProgressKind.None, Leftovers: [file]));
+            a.AddRange(["-map", $"-0:{track.Id}"]);
+        }
         a.AddRange(["-map_metadata", "0", "-map_chapters", "0", "-c", "copy"]);
         foreach (var c in plan.Tracks.Where(c => c.Track.Type == TrackType.Audio && c.Action == TrackAction.Convert))
         {
@@ -156,11 +168,42 @@ public sealed partial class AudioConverterTask : IMediaTask
         }
         a.AddRange(["-metadata", "title=" + (plan.NewTitle ?? info.Title ?? TaskHelpers.CleanTitle(plan.Path))]);
         a.AddRange(["-max_muxing_queue_size", "4096", "-progress", "pipe:1", "-nostats", "-f", mp4 ? "mp4" : "matroska", target]);
-        var steps = new List<ToolStep> { new(ToolId.Ffmpeg, a, ProgressKind.Ffmpeg) };
+        steps.Add(new ToolStep(ToolId.Ffmpeg, a, ProgressKind.Ffmpeg));
+        if (pictures.Count > 0)
+        {
+            var add = new List<string> { target };
+            foreach (var (_, file, name, mime) in pictures)
+                add.AddRange(["--attachment-name", name, "--attachment-mime-type", mime, "--add-attachment", file]);
+            steps.Add(new ToolStep(ToolId.Mkvpropedit, add, ProgressKind.None));
+        }
         // ffmpeg's Matroska writer adds tags of its own (ENCODER, and DURATION on every track). A file that had none,
         // like one the light cleaner tidied, should come out with none: they'd only be cleaned up again.
         if (!mp4 && !info.HasTags) steps.Add(new ToolStep(ToolId.Mkvpropedit, [target, "--tags", "all:"], ProgressKind.None, Optional: true));
         return steps;
+    }
+
+    /// <summary>The cover pictures of an MKV, each with the file it's saved to on the way through, its name and type.</summary>
+    internal static List<(Track Track, string File, string Name, string Mime)> CoverPictures(MediaInfo info, string target)
+    {
+        var dir = Path.GetDirectoryName(target) ?? "";
+        var list = new List<(Track, string, string, string)>();
+        foreach (var t in info.Tracks.Where(t => t.AttachedPicture))
+        {
+            var (ext, mime) = t.Codec.ToLowerInvariant() switch
+            {
+                "png" => (".png", "image/png"),
+                "bmp" => (".bmp", "image/bmp"),
+                "webp" => (".webp", "image/webp"),
+                "gif" => (".gif", "image/gif"),
+                _ => (".jpg", "image/jpeg"),
+            };
+            var name = string.IsNullOrWhiteSpace(t.AttachmentName) ? "cover" + ext : t.AttachmentName!;
+            // Hidden, beside the new file, and named like ReelPrep's other part-done files, so a crash leaves
+            // nothing that looks like part of the library.
+            var file = Path.Join(dir, "." + Path.GetFileName(target).TrimStart('.') + $".cover{t.Id}" + Paths.PartialSuffix);
+            list.Add((t, file, name, string.IsNullOrWhiteSpace(t.AttachmentMime) ? mime : t.AttachmentMime!));
+        }
+        return list;
     }
 
     public VerifyResult Verify(FilePlan plan, MediaInfo output)
@@ -186,6 +229,8 @@ public sealed partial class AudioConverterTask : IMediaTask
         if (sIn != sOut) return VerifyResult.Fail($"Subtitle count changed: {sIn} before, {sOut} after.");
         if (input.IsMatroska && output.Attachments != input.Attachments)
             return VerifyResult.Fail($"{input.Attachments} attachment(s) before, {output.Attachments} after.");
+        int pIn = input.Tracks.Count(t => t.AttachedPicture), pOut = output.Tracks.Count(t => t.AttachedPicture);
+        if (input.IsMatroska && pIn != pOut) return VerifyResult.Fail($"{pIn} cover picture(s) before, {pOut} after.");
         if (!TaskHelpers.DurationClose(input.DurationSeconds, output.DurationSeconds, 5, 0.02))
             return VerifyResult.Fail($"Length {input.DurationSeconds:F1} s before, {output.DurationSeconds:F1} s after.");
         return VerifyResult.Pass("Readable; stream counts, audio codecs, channels, languages and length verified.");

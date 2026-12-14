@@ -151,7 +151,11 @@ public sealed partial class MainWindowViewModel
         }
         row.SetProgress("Starting", 0);
         Results?.RefreshParents(row);
+        RunFileStarted?.Invoke(row);
     }
+
+    /// <summary>A run moved on to this file; the window scrolls it into the middle of the list.</summary>
+    public event Action<FileRow>? RunFileStarted;
 
     /// <summary>From the runner (any thread).</summary>
     private void OnRunProgress(FilePlan plan, string stage, double percent)

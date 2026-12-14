@@ -170,13 +170,21 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
     private async Task<(FileResult? Fail, Checked? Ok)> WriteAsync(ChainStep step, FilePlan plan, FilePlan row, string rel, string target, CancellationToken ct)
     {
         DeleteQuietly(target);
-        foreach (var tool in step.Task.Steps(plan, step.Options, target))
+        var toolSteps = step.Task.Steps(plan, step.Options, target);
+        try
         {
-            if (tool.Optional && !tools.Has(tool.Tool)) continue;
-            var r = await RunToolAsync(row, plan, rel, tool, "Writing", ct);
-            // MKVToolNix's exit code 1 means "done, with warnings".
-            bool ok = tool.Tool is ToolId.Mkvmerge or ToolId.Mkvpropedit ? r.ExitCode is 0 or 1 : r.ExitCode == 0;
-            if (!ok) return (new FileResult(FileOutcome.Failed, ToolError(tool.Tool, r), row.Path, row.Size), null);
+            foreach (var tool in toolSteps)
+            {
+                if (tool.Optional && !tools.Has(tool.Tool)) continue;
+                var r = await RunToolAsync(row, plan, rel, tool, "Writing", ct);
+                // MKVToolNix's exit code 1 means "done, with warnings".
+                bool ok = tool.Tool is ToolId.Mkvmerge or ToolId.Mkvpropedit ? r.ExitCode is 0 or 1 : r.ExitCode == 0;
+                if (!ok) return (new FileResult(FileOutcome.Failed, ToolError(tool.Tool, r), row.Path, row.Size), null);
+            }
+        }
+        finally
+        {
+            foreach (var f in toolSteps.SelectMany(t => t.Leftovers ?? [])) DeleteQuietly(f);
         }
         if (!File.Exists(target) || new FileInfo(target).Length == 0)
             return (new FileResult(FileOutcome.Failed, "The tool finished but wrote nothing.", row.Path, row.Size), null);

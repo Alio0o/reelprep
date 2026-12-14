@@ -35,6 +35,10 @@ public sealed record Track
     public bool Commentary { get; init; }
     /// <summary>A cover picture stored as a video stream (MP4); not real video.</summary>
     public bool AttachedPicture { get; init; }
+    /// <summary>For a cover picture stored as a Matroska attachment (ffprobe shows it as a video stream): its file
+    /// name and MIME type, so it can be attached again after ffmpeg, which can't copy it.</summary>
+    public string? AttachmentName { get; init; }
+    public string? AttachmentMime { get; init; }
     /// <summary>Names of the stream's tags (ffprobe), so stale ones can be cleared after converting.</summary>
     public IReadOnlyList<string> TagKeys { get; init; } = [];
 

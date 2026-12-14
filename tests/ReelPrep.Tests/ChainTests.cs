@@ -232,4 +232,94 @@ public sealed class ChainTests(MediaFixture media)
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
     }
+
+    /// <summary>
+    /// A cover picture (cover.jpg) inside an MKV, next to fonts (seen in a real library: ffmpeg stopped with "Received a
+    /// packet for an attachment stream"). The audio converter must convert the audio and keep the picture and fonts.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cover_picture_survives_the_audio_converter(bool thenCleaner)
+    {
+        if (NoTools()) return;
+        var root = Directory.CreateTempSubdirectory("reelprep-cover-").FullName;
+        try
+        {
+            var raw = Path.Join(root, "raw.mkv.tmp");
+            var cover = Path.Join(root, "cover.jpg.tmp");
+            var font = Path.Join(root, "font.ttf.tmp");
+            File.Copy(Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf"), font);
+            Assert.True((await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg),
+                ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64", "-frames:v", "1", "-f", "image2", cover])).Ok);
+            var ff = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg),
+            [
+                "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=6:size=320x240:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+                "-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "libopus", "-metadata:s:a:0", "language=eng", "-f", "matroska", raw,
+            ]);
+            Assert.True(ff.Ok, ff.All);
+            var file = Path.Join(root, "Cover (2026).mkv");
+            var mm = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Mkvmerge),
+            [
+                "-q", "-o", file,
+                "--attachment-mime-type", "application/x-truetype-font", "--attachment-name", "font.ttf", "--attach-file", font,
+                "--attachment-mime-type", "image/jpeg", "--attachment-name", "cover.jpg", "--attach-file", cover, raw,
+            ]);
+            Assert.True(mm.Ok, mm.All);
+            foreach (var f in new[] { raw, cover, font }) File.Delete(f);
+            var before = await _cleaner.ProbeAsync(media.Tools, file, CancellationToken.None);
+
+            var chain = thenCleaner ? Chain(_audio, _cleaner) : Chain(_audio);
+            var r = await Analyzer.AnalyzeAsync(root, chain, media.Tools);
+            Assert.Equal(FileAction.Rewrite, Plan(r, "Cover (2026).mkv").Action);
+            var result = (await RunAll(root, chain, r))["Cover (2026).mkv"];
+            Assert.True(result.Ok, result.Message);
+
+            var after = await _cleaner.ProbeAsync(media.Tools, result.Output, CancellationToken.None);
+            Assert.Equal(2, before.Attachments);
+            Assert.Equal(2, after.Attachments);
+            Assert.Equal(["aac"], after.Audio.Select(a => Codecs.Key(a.Codec)));
+            Assert.Empty(Directory.EnumerateFiles(root, "*.cover*", SearchOption.AllDirectories));
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    /// <summary>
+    /// Audio stored after the subtitles (seen in real OVAs: video, 8 subtitles, then the only audio). A rewrite puts
+    /// audio before subtitles; the check must expect that order, alone and after the audio converter.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Audio_stored_after_the_subtitles_is_rewritten_and_passes(bool afterAudio)
+    {
+        if (NoTools()) return;
+        var root = Directory.CreateTempSubdirectory("reelprep-order-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Join(root, "s.srt"), "1\n00:00:01,000 --> 00:00:03,000\nHello\n");
+            var file = Path.Join(root, "Order (2026).mkv");
+            var ff = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg),
+            [
+                "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=6:size=320x240:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+                "-i", Path.Join(root, "s.srt"), "-i", Path.Join(root, "s.srt"),
+                "-map", "0", "-map", "2", "-map", "3", "-map", "1", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "libopus", "-c:s", "ass",
+                "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=ger", "-metadata:s:a:0", "language=jpn", file,
+            ]);
+            Assert.True(ff.Ok, ff.All);
+            File.Delete(Path.Join(root, "s.srt"));
+
+            var chain = afterAudio ? Chain(_audio, _cleaner) : Chain(_cleaner);
+            var r = await Analyzer.AnalyzeAsync(root, chain, media.Tools);
+            Assert.Equal(FileAction.Rewrite, Plan(r, "Order (2026).mkv").Action);
+            var result = (await RunAll(root, chain, r))["Order (2026).mkv"];
+            Assert.True(result.Ok, result.Message);
+
+            var after = await _cleaner.ProbeAsync(media.Tools, result.Output, CancellationToken.None);
+            Assert.Equal([TrackType.Video, TrackType.Audio, TrackType.Subtitle], after.Tracks.Select(t => t.Type));
+            Assert.Equal("jpn", after.Audio.Single().Language);
+            Assert.Equal("eng", after.Subtitles.Single().Language);
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
 }
