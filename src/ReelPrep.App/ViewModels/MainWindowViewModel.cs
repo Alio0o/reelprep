@@ -298,6 +298,38 @@ public sealed partial class MainWindowViewModel : ObservableObject
         set { Cleaner.KeepOriginalAudio = value; OptionsChanged(); }
     }
 
+    // What the light cleaner does (all on by default). Removing tracks rewrites the whole file; the rest are quick
+    // header edits.
+    public bool CleanRemoveAudio
+    {
+        get => Cleaner.RemoveOtherAudio;
+        set { Cleaner.RemoveOtherAudio = value; Notify(nameof(CleanRemoveAudio)); OptionsChanged(); }
+    }
+
+    public bool CleanRemoveSubtitles
+    {
+        get => Cleaner.RemoveOtherSubtitles;
+        set { Cleaner.RemoveOtherSubtitles = value; Notify(nameof(CleanRemoveSubtitles)); OptionsChanged(); }
+    }
+
+    public bool CleanTrackNames
+    {
+        get => Cleaner.TidyTrackNames;
+        set { Cleaner.TidyTrackNames = value; OptionsChanged(); }
+    }
+
+    public bool CleanTitle
+    {
+        get => Cleaner.SetTitle;
+        set { Cleaner.SetTitle = value; OptionsChanged(); }
+    }
+
+    public bool CleanTags
+    {
+        get => Cleaner.RemoveTags;
+        set { Cleaner.RemoveTags = value; OptionsChanged(); }
+    }
+
     private void OptionsChanged()
     {
         Settings.Cleaner = Cleaner.Clone();

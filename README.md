@@ -21,6 +21,9 @@ and only then put in its place. When a file only needs new labels, it isn't copi
   - Names tracks plainly (`Audio`, or `English` and `Hindi` when several languages are kept; `English Subtitles`,
     `English Subtitles (Forced)`, `(SDH)`), sets the file title from the file name, and removes leftover tags
     (release notes, encoder names, statistics).
+  - **What to clean:** five ticks, all on by default: remove other audio, remove other subtitles, track names,
+    title, tags. Untick one to leave that part alone. When nothing is left to remove, a file that only needs new labels is a
+    quick header edit instead of a full rewrite (useful for anime folders where you want to keep every subtitle).
   - Never re-encodes anything. Subtitle formats and embedded fonts are kept; chapters too.
   - **Header-only when possible:** if only names, titles or tags change, the file is edited in place (mkvpropedit):
     a few kilobytes written, nothing copied. Handy on a NAS. A new file is written only when tracks are removed or

@@ -13,6 +13,19 @@ public sealed class CleanerOptions
     /// <summary>When audio in a chosen language exists, also keep the original-language track (for dubbed films).</summary>
     public bool KeepOriginalAudio { get; set; }
 
+    // What the cleaner does; all on unless turned off. Removing tracks means writing the whole file again; the rest are
+    // header edits that take seconds.
+    /// <summary>Remove audio in other languages (when the file has audio in a chosen language).</summary>
+    public bool RemoveOtherAudio { get; set; } = true;
+    /// <summary>Remove subtitles in other languages.</summary>
+    public bool RemoveOtherSubtitles { get; set; } = true;
+    /// <summary>Name tracks "Video", "Audio", "English Subtitles" and set their languages.</summary>
+    public bool TidyTrackNames { get; set; } = true;
+    /// <summary>Set the file's title from its file name.</summary>
+    public bool SetTitle { get; set; } = true;
+    /// <summary>Remove tags (encoder, statistics and other metadata).</summary>
+    public bool RemoveTags { get; set; } = true;
+
     /// <summary>Settings saved before there were lists: one language for audio and subtitles.</summary>
     [System.Text.Json.Serialization.JsonPropertyName("Language")]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -30,6 +43,8 @@ public sealed class CleanerOptions
     public CleanerOptions Clone() => new()
     {
         AudioLanguages = [.. AudioLanguages], SubtitleLanguages = [.. SubtitleLanguages], KeepOriginalAudio = KeepOriginalAudio,
+        RemoveOtherAudio = RemoveOtherAudio, RemoveOtherSubtitles = RemoveOtherSubtitles, TidyTrackNames = TidyTrackNames,
+        SetTitle = SetTitle, RemoveTags = RemoveTags,
     };
 }
 
@@ -78,7 +93,7 @@ public sealed partial class LightCleanerTask : IMediaTask
         var audio = info.Audio.ToList();
         var matches = audio.ToDictionary(t => t.Id, Language.Identify);
         var preferred = audio.Where(t => audioLangs.Contains(matches[t.Id].Code)).ToList();
-        var keepAudio = preferred.Count > 0 ? preferred.Select(t => t.Id).ToHashSet() : audio.Select(t => t.Id).ToHashSet();
+        var keepAudio = preferred.Count > 0 && o.RemoveOtherAudio ? preferred.Select(t => t.Id).ToHashSet() : audio.Select(t => t.Id).ToHashSet();
         if (o.KeepOriginalAudio && preferred.Count > 0)
         {
             var original = audio.Where(t => !audioLangs.Contains(matches[t.Id].Code)).OrderByDescending(t => t.Default).FirstOrDefault();
@@ -119,7 +134,8 @@ public sealed partial class LightCleanerTask : IMediaTask
                     var act = ChooseAudio(t, rec);
                     TrackAction[] audioChoices = onlyAudio ? [TrackAction.Keep] : [TrackAction.Keep, TrackAction.Drop];
                     var why = rec == TrackAction.Keep
-                        ? onlyAudio && preferred.Count == 0 ? $"The only audio in this file ({(m.Known ? m.Label : "language unknown")}), so it's always kept"
+                        ? !o.RemoveOtherAudio && preferred.Count > 0 && !audioLangs.Contains(m.Code) ? $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); kept: removing other audio is turned off"
+                        : onlyAudio && preferred.Count == 0 ? $"The only audio in this file ({(m.Known ? m.Label : "language unknown")}), so it's always kept"
                         : preferred.Count == 0 ? $"No {audioLabel} audio in this file, so all audio is kept" :
                           audioLangs.Contains(m.Code) ? $"{m.Label} ({m.Why})" : $"Original-language audio, kept by your option ({m.Why})"
                         : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); only {audioLabel} audio is kept";
@@ -144,9 +160,10 @@ public sealed partial class LightCleanerTask : IMediaTask
                 {
                     var m = subMatches[t.Id];
                     bool match = subLangs.Contains(m.Code);
-                    var rec = match ? TrackAction.Keep : TrackAction.Drop;
+                    var rec = match || !o.RemoveOtherSubtitles ? TrackAction.Keep : TrackAction.Drop;
                     var act = Choose(t, rec);
                     var why = match ? $"{m.Label} ({m.Why})"
+                        : !o.RemoveOtherSubtitles ? $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); kept: removing other subtitles is turned off"
                         : subs.Any(s => subLangs.Contains(subMatches[s.Id].Code)) ? $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); only {subLabel} subtitles are kept"
                         : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); no {subLabel} subtitles here, so all are removed";
                     if (act == TrackAction.Keep)
@@ -165,8 +182,10 @@ public sealed partial class LightCleanerTask : IMediaTask
         }
 
         var title = TaskHelpers.CleanTitle(output);
-        string? newTitle = info.Title == title ? null : title;
-        bool removeTags = info.HasTags;
+        string? newTitle = !o.SetTitle || info.Title == title ? null : title;
+        bool removeTags = o.RemoveTags && info.HasTags;
+        if (!o.TidyTrackNames)
+            foreach (var c in changes) { c.NewName = null; c.NewLanguage = null; }
         int dropped = changes.Count(c => c.Action == TrackAction.Drop);
         bool remux = !info.IsMatroska;
         var notes = new List<string>();
@@ -286,9 +305,11 @@ public sealed partial class LightCleanerTask : IMediaTask
         var args = new List<string>
         {
             "--gui-mode", "-o", target,
-            "--title", plan.NewTitle ?? plan.Info?.Title ?? TaskHelpers.CleanTitle(plan.OutputPath),
-            "--no-global-tags", "--no-track-tags", "--disable-track-statistics-tags",
+            "--title", plan.NewTitle ?? plan.Info?.Title ?? (options is CleanerOptions { SetTitle: false } ? "" : TaskHelpers.CleanTitle(plan.OutputPath)),
+            "--disable-track-statistics-tags",
         };
+        // Tags go unless you turned that off (then the file keeps the ones it has).
+        if (plan.RemoveTags || plan.Info?.HasTags != true) args.AddRange(["--no-global-tags", "--no-track-tags"]);
         var audio = plan.Tracks.Where(c => c.Track.Type == TrackType.Audio).ToList();
         var subs = plan.Tracks.Where(c => c.Track.Type == TrackType.Subtitle).ToList();
         if (audio.Count > 0)
@@ -354,7 +375,7 @@ public sealed partial class LightCleanerTask : IMediaTask
         var title = plan.NewTitle ?? input.Title ?? "";
         if ((output.Title ?? "") != title && !(plan.Action == FileAction.Rewrite && plan.NewTitle == null && input.Title == null))
             return VerifyResult.Fail($"The title is “{output.Title}”, expected “{title}”.");
-        if (output.HasTags) return VerifyResult.Fail("Tags are still there.");
+        if (output.HasTags && (plan.RemoveTags || !input.HasTags)) return VerifyResult.Fail("Tags are still there.");
         if (output.Attachments != input.Attachments) return VerifyResult.Fail($"{input.Attachments} attachment(s) before, {output.Attachments} after.");
         if (input.IsMatroska && output.Chapters != input.Chapters) return VerifyResult.Fail($"{input.Chapters} chapter(s) before, {output.Chapters} after.");
         // The file is as long as its longest track. When a removed track ran past the others (a subtitle line after

@@ -328,7 +328,7 @@
                             <TextBlock Classes="label" Text="{Binding CleanerHeading}" />
                             <WrapPanel Orientation="Horizontal">
                                 <TextBlock Text="Keep audio in" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <DropDownButton MinWidth="150" Margin="0,0,18,4" HorizontalContentAlignment="Left"
+                                <DropDownButton MinWidth="150" Margin="0,0,18,4" HorizontalContentAlignment="Left" IsEnabled="{Binding CleanRemoveAudio}"
                                                 ToolTip.Tip="Audio in these languages is kept and other audio removed. A file with none of them keeps all its audio.">
                                     <TextBlock Text="{Binding AudioLanguagesText}" />
                                     <DropDownButton.Flyout>
@@ -346,7 +346,7 @@
                                     </DropDownButton.Flyout>
                                 </DropDownButton>
                                 <TextBlock Text="Subtitles in" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <DropDownButton MinWidth="150" Margin="0,0,18,4" HorizontalContentAlignment="Left"
+                                <DropDownButton MinWidth="150" Margin="0,0,18,4" HorizontalContentAlignment="Left" IsEnabled="{Binding CleanRemoveSubtitles}"
                                                 ToolTip.Tip="Subtitles in these languages are kept, the rest removed.">
                                     <TextBlock Text="{Binding SubtitleLanguagesText}" />
                                     <DropDownButton.Flyout>
@@ -363,7 +363,21 @@
                                         </Flyout>
                                     </DropDownButton.Flyout>
                                 </DropDownButton>
-                                <CheckBox Content="Also keep the original-language audio (for dubbed films)" IsChecked="{Binding KeepOriginalAudio}" Margin="0,0,0,4" />
+                                <CheckBox Content="Also keep the original-language audio (for dubbed films)" IsChecked="{Binding KeepOriginalAudio}" Margin="0,0,0,4"
+                                          IsEnabled="{Binding CleanRemoveAudio}" />
+                            </WrapPanel>
+                            <WrapPanel Orientation="Horizontal">
+                                <TextBlock Text="What to clean" VerticalAlignment="Center" Margin="0,0,10,4" />
+                                <CheckBox Content="Remove other audio" IsChecked="{Binding CleanRemoveAudio}" Margin="0,0,16,4"
+                                          ToolTip.Tip="Remove audio that isn't in your languages. Removing any track means writing the whole file again." />
+                                <CheckBox Content="Remove other subtitles" IsChecked="{Binding CleanRemoveSubtitles}" Margin="0,0,16,4"
+                                          ToolTip.Tip="Remove subtitles that aren't in your languages. Removing any track means writing the whole file again. Turned off, a file that only needs labels is a quick header edit." />
+                                <CheckBox Content="Track names" IsChecked="{Binding CleanTrackNames}" Margin="0,0,16,4"
+                                          ToolTip.Tip="Name tracks “Video”, “Audio”, “English Subtitles” and set their languages. A quick header edit." />
+                                <CheckBox Content="Title" IsChecked="{Binding CleanTitle}" Margin="0,0,16,4"
+                                          ToolTip.Tip="Set the file's title from its file name. A quick header edit." />
+                                <CheckBox Content="Tags" IsChecked="{Binding CleanTags}" Margin="0,0,16,4"
+                                          ToolTip.Tip="Remove tags (encoder, statistics and other metadata). A quick header edit." />
                             </WrapPanel>
                             <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
                                        Text="Video is never re-encoded. Subtitle formats and embedded fonts stay as they are. Files that only need new labels, titles or tags are edited in place, without copying." />

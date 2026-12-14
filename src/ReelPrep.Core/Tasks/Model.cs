@@ -33,9 +33,9 @@ public sealed class TrackChange
     public LanguageMatch? Language { get; init; }
 
     /// <summary>New track name; null: unchanged, "" : removed.</summary>
-    public string? NewName { get; init; }
+    public string? NewName { get; set; }
     /// <summary>New language code; null: unchanged.</summary>
-    public string? NewLanguage { get; init; }
+    public string? NewLanguage { get; set; }
 
     public string? TargetCodec { get; init; }
     public int TargetKbps { get; init; }
