@@ -188,4 +188,48 @@ public sealed class ChainTests(MediaFixture media)
         public IReadOnlyList<ToolStep> Steps(FilePlan plan, object options, string target) => _inner.Steps(plan, options, target);
         public VerifyResult Verify(FilePlan plan, MediaInfo output) => VerifyResult.Fail("made to fail");
     }
+
+    /// <summary>
+    /// A subtitle line after the end of the video (seen in a real episode: Italian subtitles to 23:59 on a 23:40 video)
+    /// makes the file longer than its video. Removing that track rightly shortens the file; the check must accept it,
+    /// alone and after the audio converter.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Removing_a_subtitle_that_runs_past_the_end_shortens_the_file_and_passes(bool afterAudio)
+    {
+        if (NoTools()) return;
+        var root = Directory.CreateTempSubdirectory("reelprep-late-sub-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Join(root, "en.srt"), "1\n00:00:01,000 --> 00:00:03,000\nHello\n\n2\n00:00:08,000 --> 00:00:09,500\nBye\n");
+            File.WriteAllText(Path.Join(root, "it.srt"), "1\n00:00:01,000 --> 00:00:03,000\nCiao\n\n2\n00:00:19,000 --> 00:00:20,000\nFine\n");
+            var file = Path.Join(root, "Late Subs (2026).mkv");
+            var ff = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg),
+            [
+                "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=10:size=320x240:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:duration=10",
+                "-f", "lavfi", "-i", "sine=frequency=550:duration=10", "-i", Path.Join(root, "en.srt"), "-i", Path.Join(root, "it.srt"),
+                "-map", "0", "-map", "1", "-map", "2", "-map", "3", "-map", "4", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "flac", "-c:s", "srt",
+                "-metadata:s:a:0", "language=jpn", "-metadata:s:a:1", "language=eng", "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=ita", file,
+            ]);
+            Assert.True(ff.Ok, ff.All);
+            File.Delete(Path.Join(root, "en.srt"));
+            File.Delete(Path.Join(root, "it.srt"));
+
+            var chain = afterAudio ? Chain(_audio, _cleaner) : Chain(_cleaner);
+            var r = await Analyzer.AnalyzeAsync(root, chain, media.Tools);
+            var plan = Plan(r, "Late Subs (2026).mkv");
+            Assert.Equal(FileAction.Rewrite, plan.Action);
+            var result = (await RunAll(root, chain, r))["Late Subs (2026).mkv"];
+            Assert.True(result.Ok, result.Message);
+            Assert.Contains("removed track ran past the end", result.Message);
+
+            var after = await _cleaner.ProbeAsync(media.Tools, result.Output, CancellationToken.None);
+            Assert.InRange(after.DurationSeconds, 9, 11);
+            Assert.Equal(["eng"], after.Audio.Select(a => a.Language));
+            Assert.Equal(["eng"], after.Subtitles.Select(s => s.Language));
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
 }

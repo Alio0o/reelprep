@@ -5,7 +5,7 @@ using ReelPrep.Core.Tools;
 namespace ReelPrep.Screens;
 
 /// <summary>
-/// --run cleaner|audio &lt;folder&gt; [--delete] [--readthrough] [--only text] [--stop-after seconds] [--no-wait]
+/// --run cleaner|audio|chain &lt;folder&gt; [--delete] [--readthrough] [--only text] [--stop-after seconds] [--no-wait]
 /// Analyze, then run the task on every file that needs it with the app's runner and report. Afterwards it waits for
 /// the network share's cached dates to expire and checks every done file still has its old modified date.
 /// </summary>
@@ -15,8 +15,13 @@ internal static class RunMode
     {
         var tools = new ToolSet();
         tools.RefreshAsync().GetAwaiter().GetResult();
-        IMediaTask task = which == "audio" ? new AudioConverterTask() : new LightCleanerTask();
-        object options = which == "audio" ? new AudioOptions() : new CleanerOptions();
+        // "chain": the audio converter, then the light cleaner on each file (as the app runs them together).
+        var chain = new TaskChain(which switch
+        {
+            "audio" => [new ChainStep(new AudioConverterTask(), new AudioOptions())],
+            "chain" => [new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions())],
+            _ => [new ChainStep(new LightCleanerTask(), new CleanerOptions())],
+        });
         var settings = new RunSettings
         {
             KeepOriginals = !flags.Contains("--delete"),
@@ -25,13 +30,13 @@ internal static class RunMode
         string? only = Flag(flags, "--only");
         double? stopAfter = Flag(flags, "--stop-after") is { } s ? double.Parse(s, System.Globalization.CultureInfo.InvariantCulture) : null;
 
-        var result = Analyzer.AnalyzeAsync(folder, task, options, tools, _ => { }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+        var result = Analyzer.AnalyzeAsync(folder, chain, tools, _ => { }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
         foreach (var line in result.Recovered) Console.WriteLine("recovered: " + line);
         var todo = result.Plans.Where(p => p.ChangesSomething && (only == null || Path.GetFileName(p.Path).Contains(only, StringComparison.OrdinalIgnoreCase))).ToList();
         var start = DateTime.Now;
-        using var report = new RunReport(task.Name, folder, Runner.Describe(task, options, settings), start);
-        Console.WriteLine($"{task.Name}: {todo.Count} files. Originals {(settings.KeepOriginals ? "kept" : "deleted")}, read-through {settings.ReadThrough}. Report: {report.Dir}");
-        var runner = new Runner(task, options, tools, folder, settings, report);
+        using var report = new RunReport(chain.FileName, folder, Runner.Describe(chain, settings), start);
+        Console.WriteLine($"{chain.Name}: {todo.Count} files. Originals {(settings.KeepOriginals ? "kept" : "deleted")}, read-through {settings.ReadThrough}. Report: {report.Dir}");
+        var runner = new Runner(chain, tools, folder, settings, report);
         string lastStage = "";
         runner.Progress += (_, stage, pct) =>
         {

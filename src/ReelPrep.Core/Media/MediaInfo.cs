@@ -21,6 +21,9 @@ public sealed record Track
     public long BitRate { get; init; }
     /// <summary>Bytes in the track, from the statistics tags. 0 when unknown.</summary>
     public long Bytes { get; init; }
+    /// <summary>The track's own length from its statistics tags (0 when there are none). Can differ from the file's:
+    /// a subtitle line after the credits makes that track, and the file, longer than the video.</summary>
+    public double DurationSeconds { get; init; }
     /// <summary>ISO 639-2 ("eng") or "und".</summary>
     public string Language { get; init; } = "und";
     /// <summary>BCP 47 ("en-US"), when the file has it.</summary>

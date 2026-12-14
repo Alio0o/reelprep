@@ -56,6 +56,7 @@ public static class MkvMergeProbe
                     Channels = (int)Long(p, "audio_channels"),
                     BitRate = bps,
                     Bytes = Long(p, "tag_number_of_bytes"),
+                    DurationSeconds = TagDuration(Str(p, "tag_duration")),
                     Language = Str(p, "language") ?? "und",
                     LanguageIetf = Str(p, "language_ietf"),
                     Name = Str(p, "track_name"),
@@ -83,6 +84,17 @@ public static class MkvMergeProbe
             Tracks = tracks,
             Warnings = [.. errors, .. warnings],
         };
+    }
+
+    /// <summary>A statistics tag like "00:23:40.044000000" in seconds; 0 when missing or unreadable.</summary>
+    internal static double TagDuration(string? s)
+    {
+        var parts = s?.Split(':');
+        if (parts is not { Length: 3 }) return 0;
+        return int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var h)
+               && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var m)
+               && double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var sec)
+            ? h * 3600 + m * 60 + sec : 0;
     }
 
     private static int SumEntries(JsonElement root, string name) =>

@@ -334,10 +334,20 @@ public sealed partial class LightCleanerTask : IMediaTask
         if (output.HasTags) return VerifyResult.Fail("Tags are still there.");
         if (output.Attachments != input.Attachments) return VerifyResult.Fail($"{input.Attachments} attachment(s) before, {output.Attachments} after.");
         if (input.IsMatroska && output.Chapters != input.Chapters) return VerifyResult.Fail($"{input.Chapters} chapter(s) before, {output.Chapters} after.");
+        // The file is as long as its longest track. When a removed track ran past the others (a subtitle line after
+        // the credits), the new file is rightly shorter: then it must be as long as the longest track it kept.
+        string lengthNote = "";
         if (!TaskHelpers.DurationClose(input.DurationSeconds, output.DurationSeconds))
-            return VerifyResult.Fail($"Length {input.DurationSeconds:F1} s before, {output.DurationSeconds:F1} s after.");
-        return VerifyResult.Pass(plan.Action == FileAction.InPlace
+        {
+            double keptLength = kept.Max(c => c.Track.DurationSeconds);
+            double droppedLength = plan.Tracks.Where(c => !c.Kept).Select(c => c.Track.DurationSeconds).DefaultIfEmpty(0).Max();
+            bool explained = keptLength > 0 && droppedLength > keptLength && TaskHelpers.DurationClose(keptLength, output.DurationSeconds);
+            if (!explained)
+                return VerifyResult.Fail($"Length {input.DurationSeconds:F1} s before, {output.DurationSeconds:F1} s after.");
+            lengthNote = $" The file is {input.DurationSeconds - output.DurationSeconds:F0} s shorter because a removed track ran past the end ({droppedLength:F1} s); the kept tracks are {keptLength:F1} s, as before.";
+        }
+        return VerifyResult.Pass((plan.Action == FileAction.InPlace
             ? "Labels, title and tags read back as planned; tracks unchanged."
-            : $"{kept.Count} tracks as planned (types, codecs, names, languages), attachments, chapters and length match.");
+            : $"{kept.Count} tracks as planned (types, codecs, names, languages), attachments, chapters and length match.") + lengthNote);
     }
 }
