@@ -44,6 +44,52 @@ internal static class DragCheck
             Console.WriteLine($"{(ok ? "OK " : "BAD")} drag {column,-6} {dx,4:+0;-0} px → edges moved: {string.Join(", ", moved)}");
         }
         window.CaptureRenderedFrame()?.Save(Path.Join(outDir, "drag-check.png"));
+        bad += BringBackCheck(media);
+        return bad;
+    }
+
+    /// <summary>
+    /// Closing and reopening ReelPrep (a new view model on the same settings) brings back the folder's analysis without
+    /// pressing Analyze; so do switching task and picking the folder again. A new video added meanwhile shows up.
+    /// </summary>
+    private static int BringBackCheck(string media)
+    {
+        int bad = 0;
+        void Report(bool ok, string what) { if (!ok) bad++; Console.WriteLine($"{(ok ? "OK " : "BAD")} {what}"); }
+        bool Until(Func<bool> done)
+        {
+            var end = DateTime.Now.AddSeconds(60);
+            while (DateTime.Now < end) { Dispatcher.UIThread.RunJobs(); if (done()) return true; Thread.Sleep(20); }
+            return false;
+        }
+        int before = 0;
+        var added = Path.Join(media, "zz-added-later.mkv");
+        try
+        {
+            var first = Directory.EnumerateFiles(media, "*.mkv").First();
+            var vm = new MainWindowViewModel { ConfirmDialog = (_, _, _) => Task.FromResult(true) };
+            Wait(vm.StartAsync());
+            Report(Until(() => vm.Results != null && !vm.IsBusy), "Reopened: the analysis came back without pressing Analyze");
+            before = vm.Results?.Files.Count() ?? 0;
+            Report(vm.Activity.Any(l => l.Contains("Bringing back the analysis")), "  …and the activity log says it was brought back");
+
+            File.Copy(first, added, overwrite: true);
+            vm.ChooseTasks(typeof(AudioConverterTask));
+            Report(Until(() => vm.Results is { } r && r.Chain.Id == vm.Chain.Id && !vm.IsBusy), "Switched to the audio converter: its analysis came back by itself");
+            Report(vm.Results?.Files.Count() == before + 1, $"  …and the video added meanwhile shows up ({before} → {vm.Results?.Files.Count()})");
+
+            var other = Path.Join(Path.GetDirectoryName(media)!, "other-folder");
+            vm.UseFolder(other);
+            Until(() => !vm.IsBusy);
+            vm.UseFolder(media);
+            Report(Until(() => vm.Results != null && !vm.IsBusy), "Picked the folder again: its analysis came back");
+
+            Wait(vm.ForgetAnalysesCommand.ExecuteAsync(null));
+            Until(() => !vm.IsBusy && vm.Results != null);
+            Report(vm.Activity.Any(l => l.Contains("Forgot all saved analyses")) && vm.Results != null, "Forget saved analyses: forgotten, then analyzed afresh");
+        }
+        catch (Exception ex) { Report(false, "Bring back: " + ex); }
+        finally { try { File.Delete(added); } catch (IOException) { } }
         return bad;
     }
 

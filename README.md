@@ -86,6 +86,10 @@ uninstall it. No admin rights needed. `ReelPrep.exe --install` and `--uninstall`
 1. **Choose a folder**: a drive, a USB disk, or a NAS share (found on the network, or type `\\server\share`). Or drag a folder from Explorer onto the window. Recent folders are listed on the left; **Clear** (or File → Clear recent folders) empties the list, and right-click → Remove takes off one.
 2. Pick a task and press **Analyze** (F5). The summary says how many files need a rewrite, how many only a header
    edit, how many have audio to convert, and how much will be written.
+   ReelPrep saves what it found on this PC (`%LOCALAPPDATA%\ReelPrep\cache`, never on the NAS), so analyzing again only reads
+   new or changed files, and a folder's analysis comes back by itself when you reopen ReelPrep, switch task or pick the
+   folder again. A file not seen for about 6 months is forgotten; File → **Forget saved analyses and analyze afresh**
+   starts over.
 3. Look through the tree, change anything you like, and press **Run** (F7). Each file shows its own progress; **Stop**
    (Esc) throws away only the file being written.
 

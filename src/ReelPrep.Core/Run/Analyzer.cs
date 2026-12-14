@@ -124,17 +124,37 @@ public static class WorkFiles
     }
 }
 
-/// <summary>Remembers what a probe found per file (keyed by path, size and modified time), so analyzing a big NAS
-/// library again only reads the files that changed.</summary>
+/// <summary>
+/// Remembers what a probe found per file (keyed by path, size and modified time), so analyzing a big NAS library again
+/// only reads the files that are new or changed. Kept on this PC (%LOCALAPPDATA%\ReelPrep\cache), never next to the
+/// videos. Files not seen in an analysis for <see cref="ForgetAfterDays"/> days are dropped.
+/// </summary>
 public sealed class ProbeCache
 {
+    public const int ForgetAfterDays = 183;
+
     private static readonly ConcurrentDictionary<string, ProbeCache> Caches = new();
-    private readonly ConcurrentDictionary<string, MediaInfo> _items;
+    private readonly ConcurrentDictionary<string, Entry> _items;
     private readonly string _file;
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
+    private sealed class Entry
+    {
+        public required MediaInfo Info { get; set; }
+        /// <summary>When an analysis last looked at the file (UTC).</summary>
+        public DateTime Seen { get; set; }
+    }
+
+    private sealed class Stored
+    {
+        public int Version { get; set; } = 2;
+        public Dictionary<string, Entry> Items { get; set; } = [];
+    }
+
     /// <summary>Off in tests that edit files within the same second.</summary>
     public static bool Enabled { get; set; } = true;
+
+    public static string Dir => Path.Join(Paths.DataDir, "cache");
 
     private ProbeCache(string file)
     {
@@ -142,33 +162,66 @@ public sealed class ProbeCache
         _items = new(StringComparer.OrdinalIgnoreCase);
         try
         {
-            if (File.Exists(file) && JsonSerializer.Deserialize<Dictionary<string, MediaInfo>>(File.ReadAllText(file), Json) is { } d)
-                foreach (var kv in d) _items[kv.Key] = kv.Value;
+            if (!File.Exists(file)) return;
+            var text = File.ReadAllText(file);
+            if (text.Contains("\"Version\":2", StringComparison.Ordinal) && JsonSerializer.Deserialize<Stored>(text, Json) is { } stored)
+                foreach (var kv in stored.Items) _items[kv.Key] = kv.Value;
+            else if (JsonSerializer.Deserialize<Dictionary<string, MediaInfo>>(text, Json) is { } old) // before "last seen" dates
+                foreach (var kv in old) _items[kv.Key] = new Entry { Info = kv.Value, Seen = DateTime.UtcNow };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException) { }
     }
 
     public static ProbeCache For(string taskId) =>
-        Caches.GetOrAdd(taskId, id => new ProbeCache(Path.Join(Paths.DataDir, "cache", id + ".json")));
+        Caches.GetOrAdd(taskId, id => new ProbeCache(Path.Join(Dir, id + ".json")));
 
-    public MediaInfo? Get(ScannedFile f) =>
-        Enabled && _items.TryGetValue(f.Path, out var m) && m.Size == f.Size && m.ModifiedUtc == f.ModifiedUtc ? m : null;
+    public int Count => _items.Count;
+
+    public MediaInfo? Get(ScannedFile f)
+    {
+        if (!Enabled || !_items.TryGetValue(f.Path, out var e) || e.Info.Size != f.Size || e.Info.ModifiedUtc != f.ModifiedUtc) return null;
+        e.Seen = DateTime.UtcNow;
+        return e.Info;
+    }
 
     public MediaInfo Put(ScannedFile f, MediaInfo m)
     {
-        _items[f.Path] = m;
+        _items[f.Path] = new Entry { Info = m, Seen = DateTime.UtcNow };
         return m;
     }
 
     public void Forget(string path) => _items.TryRemove(path, out _);
 
-    public void Save()
+    /// <summary>Removes what wasn't seen for <see cref="ForgetAfterDays"/> days (or before <paramref name="now"/> minus that), then writes the file.</summary>
+    public void Save(DateTime? now = null)
     {
+        var cutoff = (now ?? DateTime.UtcNow).AddDays(-ForgetAfterDays);
+        foreach (var kv in _items)
+            if (kv.Value.Seen < cutoff) _items.TryRemove(kv.Key, out _);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            File.WriteAllText(_file, JsonSerializer.Serialize(_items, Json));
+            File.WriteAllText(_file, JsonSerializer.Serialize(new Stored { Items = new(_items, StringComparer.OrdinalIgnoreCase) }, Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Forgets everything for every task (the next analysis reads every file again).</summary>
+    public static void ForgetAll()
+    {
+        foreach (var c in Caches.Values) c._items.Clear();
+        try
+        {
+            if (Directory.Exists(Dir))
+                foreach (var f in Directory.EnumerateFiles(Dir, "*.json")) File.Delete(f);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Bytes the saved analyses take on this PC.</summary>
+    public static long SizeOnDisk()
+    {
+        try { return Directory.Exists(Dir) ? Directory.EnumerateFiles(Dir, "*.json").Sum(f => new FileInfo(f).Length) : 0; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 }

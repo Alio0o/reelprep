@@ -198,6 +198,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Settings.Save();
         // Other tasks read and plan differently: the old results don't apply.
         if (Results != null && Results.Chain.Id != Chain.Id) Results = null;
+        if (Results == null) BringBackAnalysis();
         Notify(nameof(IsCleaner), nameof(IsAudio), nameof(IsChain), nameof(ChainName), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary), nameof(CleanerHeading));
     }
 
@@ -368,6 +369,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Log($"{ToolLocator.PackageName(t.Package)} {t.Version}: {Path.GetDirectoryName(t.Path)}");
         // Kept originals past their time go now.
         await System.Threading.Tasks.Task.Run(PurgeOldOriginals);
+        _started = true;
+        BringBackAnalysis();
     }
 
     private void PurgeOldOriginals()
@@ -423,14 +426,30 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Settings.Save();
         RecentFolders.Clear();
         foreach (var f in Settings.RecentFolders) RecentFolders.Add(f);
-        if (changed) Results = null;
+        if (changed) { Results = null; BringBackAnalysis(); }
         Error = null;
     }
 
     // ---------- analyze ----------
 
     [RelayCommand]
-    private async Task Analyze()
+    private Task Analyze() => AnalyzeAsync(auto: false);
+
+    /// <summary>Set once the window has opened: before that, nothing is analyzed by itself.</summary>
+    private bool _started;
+
+    /// <summary>
+    /// Brings back the analysis of a folder analyzed before (when ReelPrep opens, the folder is picked again, or the task
+    /// changes). It is a normal Analyze, but what is inside each file comes from what ReelPrep saved on this PC, so only
+    /// new or changed files are read: new folders and videos show up, and deleted ones are gone.
+    /// </summary>
+    private void BringBackAnalysis()
+    {
+        if (!_started || IsBusy || !ProbeCache.Enabled || !Settings.WasAnalyzed(Folder) || !Directory.Exists(Folder)) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(async () => { if (!IsBusy) await AnalyzeAsync(auto: true); });
+    }
+
+    private async Task AnalyzeAsync(bool auto)
     {
         if (!CanAnalyze) return;
         Error = null;
@@ -448,7 +467,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         BeginAnalyzeProgress();
         var started = DateTime.Now;
         var chain = Chain;
-        Log($"Analyzing {Folder} for the {chain.Name.ToLowerInvariant()}…");
+        Log(auto
+            ? $"Bringing back the analysis of {Folder} for the {chain.Name.ToLowerInvariant()}: only new or changed files are read…"
+            : $"Analyzing {Folder} for the {chain.Name.ToLowerInvariant()}…");
         try
         {
             var result = await Analyzer.AnalyzeAsync(Folder, chain, Tools, OnAnalyzeProgress, OnPlanned, _cts.Token);
@@ -456,6 +477,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             foreach (var old in result.Scan.OldScriptFolders) Log($"Skipped a folder left by the old scripts: {old}");
             foreach (var err in result.Scan.Errors.Take(20)) Log("Couldn't read " + err);
             Results = new ResultsViewModel(result, chain);
+            Settings.AnalyzedFolders[result.Root] = DateTime.UtcNow;
+            Settings.Save();
             Log($"Analyzed {Format.Plural(result.Plans.Count, "video")} in {Format.Duration(DateTime.Now - started)}. {SummaryText}");
         }
         catch (OperationCanceledException) { Log("Analyze stopped."); }
@@ -463,8 +486,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             // Never a blank banner: an error without text (a broken install, say) still says what it was and where the details are.
             CrashLog.Write(ex);
-            Error = CrashLog.Describe(ex);
-            Log("Analyze failed: " + Error);
+            Error = auto ? $"Couldn't bring back the analysis of {Folder}: {CrashLog.Describe(ex)} Press Analyze to try again." : CrashLog.Describe(ex);
+            Log("Analyze failed: " + CrashLog.Describe(ex));
         }
         finally
         {
@@ -473,6 +496,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             _cts.Dispose();
             _cts = null;
         }
+        // The task was changed while this ran: show the analysis for the task picked now.
+        if (Results != null && Results.Chain.Id != Chain.Id) { Results = null; BringBackAnalysis(); }
     }
 
     // ---------- run ----------
@@ -567,6 +592,34 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     [ObservableProperty] public partial string? LastRunText { get; set; }
+
+    // ---------- saved analyses ----------
+
+    /// <summary>What ReelPrep saved about the files it analyzed (on this PC), e.g. "15.6 MB".</summary>
+    public string SavedAnalysesSize => Format.Size(ProbeCache.SizeOnDisk());
+
+    /// <summary>
+    /// Forgets every saved analysis (what's inside each file, and which folders were analyzed), then analyzes the open
+    /// folder from scratch. Nothing on the NAS or in the videos changes; only the next analysis takes longer.
+    /// </summary>
+    [RelayCommand]
+    private async Task ForgetAnalyses()
+    {
+        if (IsBusy) return;
+        if (ConfirmDialog != null && !await ConfirmDialog("Forget saved analyses?",
+                $"ReelPrep saves what's inside each file it analyzes ({SavedAnalysesSize}, on this PC in {ProbeCache.Dir}), so analyzing again only reads new or changed files, "
+                + "and brings back a folder's analysis when you open it.\n\nForgetting it means the next analysis reads every file again, which takes a while on a big NAS folder. "
+                + "Your videos, kept originals and run reports aren't touched."
+                + (Folder.Length > 0 ? $"\n\n{Folder} is analyzed again from scratch afterwards." : ""), "Forget and analyze afresh"))
+            return;
+        await System.Threading.Tasks.Task.Run(ProbeCache.ForgetAll);
+        Settings.AnalyzedFolders.Clear();
+        Settings.Save();
+        Results = null;
+        OnPropertyChanged(nameof(SavedAnalysesSize));
+        Log("Forgot all saved analyses.");
+        if (Folder.Length > 0 && Directory.Exists(Folder)) await AnalyzeAsync(auto: false);
+    }
 
     // ---------- recent folders ----------
 

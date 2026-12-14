@@ -20,7 +20,13 @@ public sealed class OptionsWindow : Window
 
         var days = new NumericUpDown { Minimum = 1, Maximum = 14, Increment = 1, Value = vm.Settings.KeepDays, FormatString = "0", Width = 120 };
         var keepDates = new CheckBox { Content = "Keep each file's modified date (so Plex doesn't see it as new)", IsChecked = vm.Run.KeepDates };
-        var cache = new CheckBox { Content = "Remember what's inside files between analyses (faster re-analyze)", IsChecked = ProbeCache.Enabled };
+        var cache = new CheckBox { Content = new TextBlock { Text = "Remember what's inside files between analyses (on this PC: re-analyzing reads only new or changed files, and a folder's analysis comes back when you open it)", TextWrapping = TextWrapping.Wrap }, IsChecked = ProbeCache.Enabled };
+        var forget = new Button { Content = $"Forget saved analyses ({vm.SavedAnalysesSize})…", Classes = { "tool" }, IsEnabled = !vm.IsBusy };
+        forget.Click += async (_, _) =>
+        {
+            Close(false);
+            await vm.ForgetAnalysesCommand.ExecuteAsync(null);
+        };
         var clearRecent = new Button { Content = vm.HasRecentFolders ? $"Clear recent folders ({vm.RecentFolders.Count})" : "No recent folders", IsEnabled = vm.HasRecentFolders, Classes = { "tool" } };
         clearRecent.Click += (_, _) =>
         {
@@ -56,6 +62,11 @@ public sealed class OptionsWindow : Window
                 },
                 keepDates,
                 cache,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 10,
+                    Children = { forget, new TextBlock { Text = $"Not used for {ProbeCache.ForgetAfterDays / 30} months, a file is forgotten by itself.", VerticalAlignment = VerticalAlignment.Center, Classes = { "muted" }, FontSize = 12 } },
+                },
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal, Spacing = 10,

@@ -133,6 +133,7 @@
             <MenuItem Header="_File">
                 <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
                 <MenuItem Header="Clear recent folders" Command="{Binding ClearRecentFoldersCommand}" IsEnabled="{Binding HasRecentFolders}" />
+                <MenuItem Header="Forget saved analyses and analyze afresh…" Command="{Binding ForgetAnalysesCommand}" />
                 <MenuItem Header="Open the folder in Explorer" Command="{Binding OpenFolderCommand}" />
                 <Separator />
                 <MenuItem Header="Quit" Command="{Binding QuitCommand}" />
