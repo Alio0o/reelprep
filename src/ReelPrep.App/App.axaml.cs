@@ -32,6 +32,14 @@ public partial class App : Application
                 _window.Activate();
             });
             _window.Opened += async (_, _) => await vm.StartAsync();
+            // A mistake in the window (a menu, a binding) is written to crash.log and shown, instead of closing the app.
+            Dispatcher.UIThread.UnhandledException += (_, e) =>
+            {
+                CrashLog.Write(e.Exception);
+                e.Handled = true;
+                vm.Error = $"Something went wrong in ReelPrep: {e.Exception.Message} Details are in {CrashLog.FilePath}. Your files weren't touched by this.";
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) CrashLog.Write(ex); };
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -47,5 +55,22 @@ public partial class App : Application
             _quitting = false;
             _window?.Close();
         });
+    }
+}
+
+/// <summary>Unexpected errors, with the stack, in %LOCALAPPDATA%\ReelPrep\crash.log (newest last, kept small).</summary>
+internal static class CrashLog
+{
+    public static string FilePath => Path.Join(Core.Paths.DataDir, "crash.log");
+
+    public static void Write(Exception ex)
+    {
+        try
+        {
+            Directory.CreateDirectory(Core.Paths.DataDir);
+            if (File.Exists(FilePath) && new FileInfo(FilePath).Length > 512 * 1024) File.Delete(FilePath);
+            File.AppendAllText(FilePath, $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss}  ReelPrep {Services.Installer.Version}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

@@ -131,9 +131,10 @@
         <Menu DockPanel.Dock="Top" Padding="6,2" Background="{DynamicResource RpBrandBar}">
             <MenuItem Header="_File">
                 <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
-                <MenuItem Header="Recent folders" ItemsSource="{Binding RecentFolders}">
+                <MenuItem Header="Recent folders" Classes="recent" ItemsSource="{Binding RecentFolders}">
                     <MenuItem.Styles>
-                        <Style Selector="MenuItem > MenuItem" x:DataType="x:String">
+                        <!-- Only the folders in the list: a plain "MenuItem > MenuItem" matched "Recent folders" itself -->
+                        <Style Selector="MenuItem.recent > MenuItem" x:DataType="x:String">
                             <Setter Property="Header" Value="{Binding}" />
                             <Setter Property="Command" Value="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UseRecentCommand}" />
                             <Setter Property="CommandParameter" Value="{Binding}" />

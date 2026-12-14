@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using ReelPrep.App.ViewModels;
 using ReelPrep.Core.Tasks;
@@ -19,10 +20,10 @@ internal static class DragCheck
     public static int Run(Window window, MainWindowViewModel vm, string media, string outDir)
     {
         vm.ChooseTasks(typeof(LightCleanerTask));
+        int bad = MenuCheck(window, vm, media);
         vm.UseFolder(media);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         Render();
-        int bad = 0;
         foreach (var (column, dx) in new[] { ("Size", 80.0), ("Size", -40.0), ("Name", 120.0), ("Tracks", -60.0), ("After", 30.0) })
         {
             var before = Edges(window);
@@ -44,6 +45,45 @@ internal static class DragCheck
         }
         window.CaptureRenderedFrame()?.Save(Path.Join(outDir, "drag-check.png"));
         return bad;
+    }
+
+    /// <summary>Opens File and Recent folders with the mouse and picks a folder: opening File used to crash the app.</summary>
+    private static int MenuCheck(Window window, MainWindowViewModel vm, string media)
+    {
+        var other = Path.Join(Path.GetDirectoryName(media)!, "other-folder");
+        Directory.CreateDirectory(other);
+        vm.UseFolder(other);
+        vm.UseFolder(media);
+        try
+        {
+            var file = window.GetVisualDescendants().OfType<MenuItem>().First(m => m.Header as string == "_File");
+            Click(window, file);
+            var recent = file.GetLogicalDescendants().OfType<MenuItem>().First(m => m.Header as string == "Recent folders");
+            recent.IsSubMenuOpen = true;
+            Render();
+            var item = recent.GetLogicalDescendants().OfType<MenuItem>().First(m => m.Header as string == other);
+            item.Command!.Execute(item.CommandParameter);
+            Render();
+            bool ok = vm.Folder == other && vm.Error == null;
+            Console.WriteLine($"{(ok ? "OK " : "BAD")} File menu opened, Recent folders opened, picked {Path.GetFileName(other)} (folder now {Path.GetFileName(vm.Folder)}, error: {vm.Error ?? "none"})");
+            file.IsSubMenuOpen = false;
+            vm.UseFolder(media);
+            Render();
+            return ok ? 0 : 1;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("BAD File menu: " + ex.GetType().Name + ": " + ex.Message);
+            return 1;
+        }
+    }
+
+    private static void Click(Window window, Control c)
+    {
+        var p = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(p, MouseButton.Left);
+        window.MouseUp(p, MouseButton.Left);
+        Render();
     }
 
     private static readonly string[] Columns = ["Name", "Size", "After", "Tracks"];

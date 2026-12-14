@@ -406,7 +406,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void UseRecent(string folder) => UseFolder(folder);
+    private void UseRecent(object? folder)
+    {
+        // Anything but a folder path (a menu item checking the command before it has its folder) is ignored.
+        if (folder is string path && path.Length > 0) UseFolder(path);
+    }
 
     public void UseFolder(string folder)
     {
