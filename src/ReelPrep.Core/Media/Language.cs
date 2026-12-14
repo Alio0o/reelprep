@@ -73,6 +73,17 @@ public static partial class Language
 
     public static bool Is(Track t, string code) => Identify(t).Code == code;
 
+    /// <summary>The languages ReelPrep knows by name, English first and then A to Z: what can be picked to keep.</summary>
+    public static IReadOnlyList<(string Code, string Label)> Choices { get; } =
+        Known.Select(k => (k.Code, k.Label)).OrderBy(k => k.Code != "eng").ThenBy(k => k.Label, StringComparer.Ordinal).ToList();
+
+    /// <summary>"English", "English or Hindi", "English, Hindi or Tamil".</summary>
+    public static string Labels(IEnumerable<string> codes)
+    {
+        var l = codes.Select(Label).Distinct().ToList();
+        return l.Count <= 1 ? l.FirstOrDefault() ?? "" : string.Join(", ", l.Take(l.Count - 1)) + " or " + l[^1];
+    }
+
     public static string Label(string code) => Known.FirstOrDefault(k => k.Code == code || k.Codes.Contains(code)).Label ?? code;
 
     [GeneratedRegex(@"\p{L}+")]

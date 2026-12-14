@@ -36,15 +36,6 @@
             <Setter Property="Background" Value="{DynamicResource RpSelected}" />
             <Setter Property="Foreground" Value="{DynamicResource RpText}" />
         </Style>
-        <Style Selector="Border.task">
-            <Setter Property="Padding" Value="8,7,4,7" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Margin" Value="0,1" />
-            <Setter Property="Background" Value="Transparent" />
-        </Style>
-        <Style Selector="Border.task.chosen">
-            <Setter Property="Background" Value="{DynamicResource RpSelected}" />
-        </Style>
         <Style Selector="Border.step">
             <Setter Property="Background" Value="{DynamicResource RpAccent}" />
             <Setter Property="CornerRadius" Value="8" />
@@ -234,46 +225,28 @@
                             <TextBlock Classes="muted" Text="Video library tidy-up" FontSize="11" />
                         </StackPanel>
                     </StackPanel>
-                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Tasks: tick one or more" Margin="8,0,0,6" />
-                    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Tasks}" IsEnabled="{Binding !IsBusy}">
-                        <ItemsControl.ItemTemplate>
+                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Tasks" Margin="8,0,0,6" />
+                    <ListBox DockPanel.Dock="Top" Classes="side" ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}"
+                             Background="Transparent" IsEnabled="{Binding !IsBusy}">
+                        <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:TaskCard">
-                                <Border Classes="task" Classes.chosen="{Binding IsChosen}">
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <CheckBox IsChecked="{Binding IsChosen}" VerticalAlignment="Top" Padding="8,0,0,0"
-                                                  ToolTip.Tip="Ticked tasks run on each file, one after the other, in the order listed">
-                                            <Grid ColumnDefinitions="Auto,*">
-                                                <Panel Width="18" Margin="0,2,8,0" VerticalAlignment="Top">
-                                                    <Path Classes="icon accent" Data="{StaticResource IconBroom}" IsVisible="{Binding IsCleaner}" />
-                                                    <Path Classes="icon accent" Data="{StaticResource IconSpeaker}" IsVisible="{Binding IsAudio}" />
-                                                </Panel>
-                                                <StackPanel Grid.Column="1" Spacing="1">
-                                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                                        <Border Classes="step" IsVisible="{Binding StepText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                                            <TextBlock Text="{Binding StepText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource RpOnAccent}" />
-                                                        </Border>
-                                                    </StackPanel>
-                                                    <TextBlock Classes="muted" Text="{Binding Description}" FontSize="11" TextWrapping="Wrap" />
-                                                </StackPanel>
-                                            </Grid>
-                                        </CheckBox>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Top" Margin="2,0,0,0"
-                                                    IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsChain}">
-                                            <Button Classes="arrow" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" Padding="3" ToolTip.Tip="Run earlier">
-                                                <Path Classes="icon" Data="{StaticResource IconChevronUp}" Width="12" Height="12" />
-                                            </Button>
-                                            <Button Classes="arrow" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" Padding="3" ToolTip.Tip="Run later">
-                                                <Path Classes="icon" Data="{StaticResource IconChevronDown}" Width="12" Height="12" />
-                                            </Button>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <Panel Width="18" Margin="0,2,9,0" VerticalAlignment="Top">
+                                        <Path Classes="icon accent" Data="{StaticResource IconBroom}" IsVisible="{Binding IsCleaner}" />
+                                        <Path Classes="icon accent" Data="{StaticResource IconSpeaker}" IsVisible="{Binding IsAudio}" />
+                                    </Panel>
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                        <TextBlock Classes="muted" Text="{Binding Description}" FontSize="11" TextWrapping="Wrap" />
+                                        <Border Classes="step" HorizontalAlignment="Left" Margin="0,3,0,0"
+                                                IsVisible="{Binding AlsoText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                            <TextBlock Text="{Binding AlsoText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource RpOnAccent}" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="8,6,4,0" IsVisible="{Binding IsChain}"
-                               Text="Each file goes through the ticked tasks in this order; the original is replaced once, at the end." />
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                     <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Recent folders" Margin="8,16,0,6" />
                     <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="4,8,4,0">
                         <Button Classes="link" Content="Choose a folder…" Command="{Binding ChooseFolderCommand}" />
@@ -315,19 +288,8 @@
                 <!-- Task options (hidden while busy, when the progress card takes its place) -->
                 <Border Grid.Row="1" Classes="panel" Margin="0,0,0,8" IsVisible="{Binding !IsBusy}">
                     <Grid ColumnDefinitions="*,24,Auto">
-                        <!-- The options of every ticked task -->
-                        <StackPanel Spacing="14">
-                        <!-- Light cleaner -->
-                        <StackPanel Spacing="6" IsVisible="{Binding IsCleaner}">
-                            <TextBlock Classes="label" Text="LIGHT CLEANER" />
-                            <WrapPanel Orientation="Horizontal">
-                                <TextBlock Text="Keep audio and subtitles in" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <ComboBox ItemsSource="{Binding Languages}" SelectedIndex="{Binding LanguageIndex}" MinWidth="130" Margin="0,0,18,0" />
-                                <CheckBox Content="Also keep the original-language audio (for dubbed films)" IsChecked="{Binding KeepOriginalAudio}" />
-                            </WrapPanel>
-                            <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
-                                       Text="Video is never re-encoded. Subtitle formats and embedded fonts stay as they are. Files that only need new labels, titles or tags are edited in place, without copying." />
-                        </StackPanel>
+                        <!-- The picked task's options, then what it takes along, then their options -->
+                        <StackPanel Spacing="12">
                         <!-- Audio converter -->
                         <StackPanel Spacing="6" IsVisible="{Binding IsAudio}">
                             <TextBlock Classes="label" Text="AUDIO CONVERTER" />
@@ -346,7 +308,61 @@
                             </WrapPanel>
                             <CheckBox Content="Copy tracks that are already in the target format (no second encode)" IsChecked="{Binding SkipCompatible}" />
                         </StackPanel>
-
+                        <!-- Tasks the picked one can run afterwards on each file -->
+                        <ItemsControl ItemsSource="{Binding SelectedTask.AddOns}" IsVisible="{Binding SelectedTask.HasAddOns}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AddOnChoice">
+                                    <CheckBox IsChecked="{Binding IsOn}" ToolTip.Tip="{Binding Hint}">
+                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <!-- Light cleaner -->
+                        <StackPanel Spacing="6" IsVisible="{Binding IsCleaner}">
+                            <TextBlock Classes="label" Text="{Binding CleanerHeading}" />
+                            <WrapPanel Orientation="Horizontal">
+                                <TextBlock Text="Keep audio in" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <DropDownButton MinWidth="150" Margin="0,0,18,4" HorizontalContentAlignment="Left"
+                                                ToolTip.Tip="Audio in these languages is kept and other audio removed. A file with none of them keeps all its audio.">
+                                    <TextBlock Text="{Binding AudioLanguagesText}" />
+                                    <DropDownButton.Flyout>
+                                        <Flyout Placement="BottomEdgeAlignedLeft">
+                                            <ScrollViewer MaxHeight="340">
+                                                <ItemsControl ItemsSource="{Binding AudioLanguageChoices}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="vm:LanguageChoice">
+                                                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" MinWidth="170" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                        </Flyout>
+                                    </DropDownButton.Flyout>
+                                </DropDownButton>
+                                <TextBlock Text="Subtitles in" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <DropDownButton MinWidth="150" Margin="0,0,18,4" HorizontalContentAlignment="Left"
+                                                ToolTip.Tip="Subtitles in these languages are kept, the rest removed.">
+                                    <TextBlock Text="{Binding SubtitleLanguagesText}" />
+                                    <DropDownButton.Flyout>
+                                        <Flyout Placement="BottomEdgeAlignedLeft">
+                                            <ScrollViewer MaxHeight="340">
+                                                <ItemsControl ItemsSource="{Binding SubtitleLanguageChoices}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="vm:LanguageChoice">
+                                                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" MinWidth="170" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                        </Flyout>
+                                    </DropDownButton.Flyout>
+                                </DropDownButton>
+                                <CheckBox Content="Also keep the original-language audio (for dubbed films)" IsChecked="{Binding KeepOriginalAudio}" Margin="0,0,0,4" />
+                            </WrapPanel>
+                            <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
+                                       Text="Video is never re-encoded. Subtitle formats and embedded fonts stay as they are. Files that only need new labels, titles or tags are edited in place, without copying." />
+                        </StackPanel>
                         </StackPanel>
                         <Border Grid.Column="1" Width="1" Background="{DynamicResource RpBorder}" HorizontalAlignment="Center" />
 
@@ -652,7 +668,12 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                         <Path Classes="icon" Data="{StaticResource IconShield}" Stroke="{DynamicResource RpSuccess}" Margin="0,0,8,0" />
                         <TextBlock Grid.Column="1" Classes="secondary" Text="{Binding OriginalsText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        <Button Grid.Column="2" Grid.RowSpan="2" Classes="link" Content="Open the run's report" Command="{Binding OpenReportCommand}" IsVisible="{Binding HasReport}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <StackPanel Grid.Column="2" Grid.RowSpan="2" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <Button Classes="link" Content="{Binding RunKeptText}" Command="{Binding DeleteRunOriginalsCommand}" IsVisible="{Binding HasRunKept}"
+                                    Foreground="{DynamicResource RpDanger}"
+                                    ToolTip.Tip="Once you've checked the new files (in Plex, say): deletes the originals this run replaced, for good." />
+                            <Button Classes="link" Content="Open the run's report" Command="{Binding OpenReportCommand}" IsVisible="{Binding HasReport}" />
+                        </StackPanel>
                         <TextBlock Grid.Row="1" Grid.Column="1" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" IsVisible="{Binding HasResults}">
                             <Run Text="{Binding SummaryText}" FontWeight="SemiBold" />
                             <Run Text="  " />

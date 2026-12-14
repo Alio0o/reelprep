@@ -147,7 +147,7 @@ public sealed class TaskTests(MediaFixture media)
         var jpn = multi.Tracks.First(t => t.Track.Language == "jpn" && t.Track.Type == TrackType.Audio);
         var replanned = _cleaner.Plan(multi.Info!, new CleanerOptions(), new Dictionary<int, TrackAction> { [jpn.Track.Id] = TrackAction.Keep });
         var audio = replanned.Tracks.Where(t => t.Track.Type == TrackType.Audio && t.Kept).ToList();
-        Assert.Equal(["Audio 1", "Audio 2"], audio.Select(a => a.NewName));
+        Assert.Equal(["English", "Japanese"], audio.Select(a => a.NewName ?? a.Track.Name));
         Assert.True(audio[1].UserSet);
 
         // Keeping the only tracks that would be removed leaves a header-only edit.
@@ -283,5 +283,64 @@ public sealed class TaskTests(MediaFixture media)
         Assert.Equal(FileOutcome.Stopped, result.Outcome);
         Assert.True(File.Exists(plan.Path));
         Assert.Empty(Directory.EnumerateFiles(root, "*" + Paths.PartialSuffix, SearchOption.AllDirectories));
+    }
+}
+
+[Collection("media")]
+public sealed class LanguageChoiceTests(MediaFixture media)
+{
+    private readonly LightCleanerTask _cleaner = new();
+
+    [Fact]
+    public async Task Several_audio_and_subtitle_languages_can_be_kept()
+    {
+        if (media.Missing != null) return;
+        var root = media.Copy();
+        var options = new CleanerOptions { AudioLanguages = ["eng", "ben"], SubtitleLanguages = ["eng", "fre"] };
+        var r = await Analyzer.AnalyzeAsync(root, _cleaner, options, media.Tools);
+        var plan = r.Plans.Single(p => Path.GetFileName(p.Path) == "Multi Language (2020).mkv");
+
+        var audio = plan.Tracks.Where(t => t.Track.Type == TrackType.Audio).ToList();
+        Assert.Equal([TrackAction.Keep, TrackAction.Drop, TrackAction.Keep], audio.Select(a => a.Action));
+        Assert.Contains("only English or Bengali audio is kept", audio[1].Why);
+        Assert.Equal(["English", "Bengali"], audio.Where(a => a.Kept).Select(a => a.NewName ?? a.Track.Name));
+        var subs = plan.Tracks.Where(t => t.Track.Type == TrackType.Subtitle).ToList();
+        Assert.All(subs, s => Assert.Equal(TrackAction.Keep, s.Action));
+        Assert.Equal("French Subtitles", subs[2].NewName);
+
+        // Carried out: the new file has exactly those tracks, with those names.
+        var result = await new Runner(_cleaner, options, media.Tools, root, new RunSettings(), null).RunFileAsync(plan, CancellationToken.None);
+        Assert.True(result.Ok, result.Message);
+        var after = await _cleaner.ProbeAsync(media.Tools, result.Output, CancellationToken.None);
+        Assert.Equal(["eng", "ben"], after.Audio.Select(a => a.Language));
+        Assert.Equal(["English", "Bengali"], after.Audio.Select(a => a.Name ?? ""));
+        Assert.Equal(4, after.Subtitles.Count());
+
+        // Nothing left to do with the same choices.
+        var again = await Analyzer.AnalyzeAsync(root, _cleaner, options, media.Tools);
+        Assert.Equal(FileAction.NoChange, again.Plans.Single(p => Path.GetFileName(p.Path) == "Multi Language (2020).mkv").Action);
+    }
+
+    [Fact]
+    public void Settings_from_before_keep_their_language_for_audio_and_subtitles()
+    {
+        var o = System.Text.Json.JsonSerializer.Deserialize<CleanerOptions>("""{"Language":"hin","KeepOriginalAudio":true}""")!;
+        Assert.Equal(["hin"], o.AudioLanguages);
+        Assert.Equal(["hin"], o.SubtitleLanguages);
+        Assert.True(o.KeepOriginalAudio);
+        var json = System.Text.Json.JsonSerializer.Serialize(o);
+        Assert.DoesNotContain("\"Language\"", json);
+        var copy = o.Clone();
+        copy.AudioLanguages.Add("eng");
+        Assert.Equal(["hin"], o.AudioLanguages);
+    }
+
+    [Fact]
+    public void A_task_can_take_along_the_tasks_that_run_after_it()
+    {
+        Assert.Equal(["light-cleaner"], TaskCatalog.AddOnsFor(new AudioConverterTask()).Select(t => t.Id));
+        Assert.Empty(TaskCatalog.AddOnsFor(new LightCleanerTask()));
+        Assert.Equal("English, Hindi or Tamil", Core.Media.Language.Labels(["eng", "hin", "tam"]));
+        Assert.Equal("English", Core.Media.Language.Choices[0].Label);
     }
 }

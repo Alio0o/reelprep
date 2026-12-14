@@ -10,7 +10,7 @@ using ReelPrep.Core.Tools;
 
 namespace ReelPrep.App.ViewModels;
 
-/// <summary>A task in the sidebar: ticked tasks run on each file, in the order they're listed.</summary>
+/// <summary>A task in the sidebar. One is picked; it can take later tasks along (its <see cref="AddOns"/>).</summary>
 public sealed partial class TaskCard(IMediaTask task, string icon, object options) : ObservableObject
 {
     public IMediaTask Task { get; } = task;
@@ -21,21 +21,41 @@ public sealed partial class TaskCard(IMediaTask task, string icon, object option
     public bool IsCleaner => Icon == "broom";
     public bool IsAudio => Icon == "audio";
 
-    internal MainWindowViewModel? Owner { get; set; }
+    /// <summary>Tasks this one can run on each file after its own work ("Then run the light cleaner").</summary>
+    public List<AddOnChoice> AddOns { get; } = [];
+    public bool HasAddOns => AddOns.Count > 0;
 
-    [ObservableProperty] public partial bool IsChosen { get; set; }
-    /// <summary>"Step 1", shown when more than one task is ticked.</summary>
-    [ObservableProperty] public partial string StepText { get; set; } = "";
-    [ObservableProperty] public partial bool CanMoveUp { get; set; }
-    [ObservableProperty] public partial bool CanMoveDown { get; set; }
+    /// <summary>"Then: Light cleaner", under the name in the sidebar when an add-on is ticked.</summary>
+    public string AlsoText => AddOns.Where(a => a.IsOn).Select(a => a.Card.Name).ToList() is { Count: > 0 } on ? "Then: " + string.Join(", then ", on) : "";
 
-    partial void OnIsChosenChanged(bool value) => Owner?.TaskChoiceChanged(this);
+    internal void NotifyAlso() => OnPropertyChanged(nameof(AlsoText));
+}
 
-    [RelayCommand]
-    private void MoveUp() => Owner?.MoveTask(this, -1);
+/// <summary>A tick box in a task's options: run another task on each file afterwards.</summary>
+public sealed partial class AddOnChoice(TaskCard owner, TaskCard card) : ObservableObject
+{
+    public TaskCard Owner { get; } = owner;
+    public TaskCard Card { get; } = card;
+    public string Label => $"Then run the {Card.Name.ToLowerInvariant()} on each file";
+    public string Hint => Card.Description + " Its options are below.";
 
-    [RelayCommand]
-    private void MoveDown() => Owner?.MoveTask(this, 1);
+    internal Action<AddOnChoice>? Changed { get; set; }
+
+    [ObservableProperty] public partial bool IsOn { get; set; }
+
+    partial void OnIsOnChanged(bool value) => Changed?.Invoke(this);
+}
+
+/// <summary>A language that can be ticked to keep.</summary>
+public sealed partial class LanguageChoice(string code, string label) : ObservableObject
+{
+    public string Code { get; } = code;
+    public string Label { get; } = label;
+    internal Action<LanguageChoice>? Changed { get; set; }
+
+    [ObservableProperty] public partial bool IsOn { get; set; }
+
+    partial void OnIsOnChanged(bool value) => Changed?.Invoke(this);
 }
 
 public sealed partial class MainWindowViewModel : ObservableObject
@@ -65,19 +85,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
             new(new LightCleanerTask(), "broom", Cleaner),
             new(new AudioConverterTask(), "audio", Audio),
         };
-        // Listed (and run) in the order last used; new tasks go at the end.
-        cards = cards.OrderBy(c => Settings.TaskOrder.IndexOf(c.Task.Id) is var i && i >= 0 ? i : int.MaxValue).ToList();
-        var chosen = Settings.ChosenTasks.Count > 0 ? Settings.ChosenTasks : [Settings.TaskId ?? cards[0].Task.Id];
         foreach (var c in cards)
         {
-            c.Owner = this;
-            c.IsChosen = chosen.Contains(c.Task.Id);
+            foreach (var t in TaskCatalog.AddOnsFor(c.Task))
+            {
+                if (cards.FirstOrDefault(x => x.Task.Id == t.Id) is not { } other) continue;
+                var addOn = new AddOnChoice(c, other)
+                {
+                    IsOn = Settings.AddOns.TryGetValue(c.Task.Id, out var on) && on.Contains(t.Id),
+                    Changed = AddOnChanged,
+                };
+                c.AddOns.Add(addOn);
+            }
             Tasks.Add(c);
         }
-        if (!Tasks.Any(c => c.IsChosen)) Tasks[0].IsChosen = true;
+        SelectedTask = Tasks.FirstOrDefault(c => c.Task.Id == Settings.TaskId) ?? Tasks[0];
+        LoadLanguages(AudioLanguageChoices, Cleaner.AudioLanguages);
+        LoadLanguages(SubtitleLanguageChoices, Cleaner.SubtitleLanguages);
         _loadingTasks = false;
-        UpdateSteps();
     }
+
     public AppSettings Settings { get; }
     public ToolSet Tools { get; }
     public ObservableCollection<TaskCard> Tasks { get; } = [];
@@ -104,8 +131,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] public partial bool IsRunning { get; set; }
     [ObservableProperty] public partial string? ReportDir { get; set; }
 
-    /// <summary>The ticked tasks, in the order listed: what Analyze plans and Run carries out on each file.</summary>
-    public TaskChain Chain => new((Tasks.Any(c => c.IsChosen) ? Tasks.Where(c => c.IsChosen) : Tasks.Take(1)).Select(c => new ChainStep(c.Task, c.Options)));
+    /// <summary>The picked task, then the add-ons ticked in its options: what Analyze plans and Run carries out on each file.</summary>
+    public TaskChain Chain => new(new[] { SelectedTask }.Concat(SelectedTask.AddOns.Where(a => a.IsOn).Select(a => a.Card)).Select(c => new ChainStep(c.Task, c.Options)));
     public bool IsBusy => IsAnalyzing || IsRunning;
     public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
     public bool FolderIsNetwork => HasFolder && Paths.IsNetwork(Folder);
@@ -115,10 +142,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool ShowEmptyState => Results == null && !IsBusy;
     public bool CanAnalyze => HasFolder && !IsBusy;
     public bool CanRun => Results != null && !IsBusy && Results.ToRun().Count > 0;
-    /// <summary>Show the light cleaner's options (it's ticked).</summary>
-    public bool IsCleaner => Tasks.Any(c => c.IsChosen && c.Task is LightCleanerTask);
-    public bool IsAudio => Tasks.Any(c => c.IsChosen && c.Task is AudioConverterTask);
-    public bool IsChain => Tasks.Count(c => c.IsChosen) > 1;
+    /// <summary>Show a task's options: it's picked, or ticked to run after the picked one.</summary>
+    public bool IsCleaner => Chain.Steps.Any(s => s.Task is LightCleanerTask);
+    public bool IsAudio => Chain.Steps.Any(s => s.Task is AudioConverterTask);
+    public bool IsChain => !Chain.IsSingle;
+    /// <summary>The light cleaner's heading, which says when it runs as an add-on.</summary>
+    public string CleanerHeading => SelectedTask.IsCleaner ? "LIGHT CLEANER" : "LIGHT CLEANER · AFTERWARDS, ON EACH FILE";
     public string ChainName => Chain.Name;
     public bool HasReport => ReportDir != null;
 
@@ -135,68 +164,43 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ResultsChanged();
     }
 
-    // ---------- which tasks, in which order ----------
+    // ---------- which task, and what it takes along ----------
 
-    /// <summary>Ticks exactly these tasks, in this order (the screenshot tool and tests use it).</summary>
+    /// <summary>The picked task. What runs is it, then its ticked add-ons (<see cref="Chain"/>).</summary>
+    [ObservableProperty] public partial TaskCard SelectedTask { get; set; }
+
+    partial void OnSelectedTaskChanged(TaskCard value)
+    {
+        if (!_loadingTasks) TasksChanged();
+    }
+
+    /// <summary>Picks the first task and ticks the others as its add-ons (the screenshot tool uses it).</summary>
     public void ChooseTasks(params Type[] order)
     {
         _loadingTasks = true;
-        foreach (var c in Tasks) c.IsChosen = order.Contains(c.Task.GetType());
-        for (int i = 0; i < order.Length; i++)
-        {
-            var card = Tasks.First(c => c.Task.GetType() == order[i]);
-            Tasks.Move(Tasks.IndexOf(card), i);
-        }
+        SelectedTask = Tasks.First(c => c.Task.GetType() == order[0]);
+        foreach (var a in SelectedTask.AddOns) a.IsOn = order.Skip(1).Contains(a.Card.Task.GetType());
         _loadingTasks = false;
         TasksChanged();
     }
 
-    internal void TaskChoiceChanged(TaskCard card)
+    private void AddOnChanged(AddOnChoice choice)
     {
-        if (_loadingTasks) return;
-        if (!card.IsChosen && !Tasks.Any(c => c.IsChosen))
-        {
-            // One task at least: tick it again once this change is through (a change made inside it wouldn't reach the tick box).
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => card.IsChosen = true);
-            return;
-        }
-        TasksChanged();
-    }
-
-    internal void MoveTask(TaskCard card, int by)
-    {
-        if (IsBusy) return;
-        int from = Tasks.IndexOf(card), to = from + by;
-        if (to < 0 || to >= Tasks.Count) return;
-        Tasks.Move(from, to);
-        TasksChanged();
+        choice.Owner.NotifyAlso();
+        if (!_loadingTasks) TasksChanged();
     }
 
     private void TasksChanged()
     {
-        UpdateSteps();
-        Settings.ChosenTasks = Tasks.Where(c => c.IsChosen).Select(c => c.Task.Id).ToList();
-        Settings.TaskOrder = Tasks.Select(c => c.Task.Id).ToList();
-        Settings.TaskId = null;
+        Settings.TaskId = SelectedTask.Task.Id;
+        foreach (var c in Tasks.Where(c => c.HasAddOns)) Settings.AddOns[c.Task.Id] = c.AddOns.Where(a => a.IsOn).Select(a => a.Card.Task.Id).ToList();
         Settings.Save();
-        // Different tasks, or another order, read and plan differently: the old results don't apply.
+        // Other tasks read and plan differently: the old results don't apply.
         if (Results != null && Results.Chain.Id != Chain.Id) Results = null;
-        Notify(nameof(IsCleaner), nameof(IsAudio), nameof(IsChain), nameof(ChainName), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary));
+        Notify(nameof(IsCleaner), nameof(IsAudio), nameof(IsChain), nameof(ChainName), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary), nameof(CleanerHeading));
     }
 
-    private void UpdateSteps()
-    {
-        var chosen = Tasks.Where(c => c.IsChosen).ToList();
-        foreach (var c in Tasks)
-        {
-            int i = chosen.IndexOf(c);
-            c.StepText = chosen.Count > 1 && i >= 0 ? $"Step {i + 1}" : "";
-            c.CanMoveUp = Tasks.IndexOf(c) > 0;
-            c.CanMoveDown = Tasks.IndexOf(c) < Tasks.Count - 1;
-        }
-    }
-
-    private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanRun));
+    private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanRun), nameof(HasRunKept), nameof(RunKeptText));
 
     private void Notify(params string[] names)
     {
@@ -206,7 +210,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void ResultsChanged() => Notify(nameof(CanRun), nameof(SummaryText), nameof(SummaryDetail));
 
     public string TaskSummary => IsChain
-        ? $"Each file goes through {Chain.Name}, in that order: every step works on the result of the one before, and the original is replaced once, at the end."
+        ? $"Each file goes through {Chain.Name}: each step works on the result of the one before, and the original is replaced once, at the end."
         : Chain.First.Description;
 
     // ---------- task options (changes re-plan the analyzed files at once) ----------
@@ -253,13 +257,37 @@ public sealed partial class MainWindowViewModel : ObservableObject
         set { Audio.SkipCompatible = value; OptionsChanged(); }
     }
 
-    public IReadOnlyList<string> Languages { get; } = ["English", "French", "German", "Spanish", "Italian", "Portuguese", "Japanese", "Russian", "Arabic", "Hindi"];
-    private static readonly string[] LanguageCodes = ["eng", "fre", "ger", "spa", "ita", "por", "jpn", "rus", "ara", "hin"];
+    /// <summary>Audio languages the light cleaner keeps (tick boxes in a drop-down).</summary>
+    public ObservableCollection<LanguageChoice> AudioLanguageChoices { get; } = [];
+    public ObservableCollection<LanguageChoice> SubtitleLanguageChoices { get; } = [];
+    public string AudioLanguagesText => LanguagesText(Cleaner.AudioLanguages);
+    public string SubtitleLanguagesText => LanguagesText(Cleaner.SubtitleLanguages);
 
-    public int LanguageIndex
+    private static string LanguagesText(List<string> codes) =>
+        codes.Count <= 3 ? string.Join(", ", codes.Select(Core.Media.Language.Label)) : $"{string.Join(", ", codes.Take(2).Select(Core.Media.Language.Label))} +{codes.Count - 2}";
+
+    private void LoadLanguages(ObservableCollection<LanguageChoice> into, List<string> chosen)
     {
-        get => Math.Max(0, Array.IndexOf(LanguageCodes, Cleaner.Language));
-        set { Cleaner.Language = LanguageCodes[Math.Clamp(value, 0, LanguageCodes.Length - 1)]; OptionsChanged(); }
+        foreach (var (code, label) in Core.Media.Language.Choices)
+            into.Add(new LanguageChoice(code, label) { IsOn = chosen.Contains(code), Changed = LanguageChanged });
+    }
+
+    private void LanguageChanged(LanguageChoice choice)
+    {
+        if (_loadingTasks) return;
+        bool audio = AudioLanguageChoices.Contains(choice);
+        var list = audio ? AudioLanguageChoices : SubtitleLanguageChoices;
+        if (!list.Any(c => c.IsOn))
+        {
+            // One language at least: tick it again once this change is through.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => choice.IsOn = true);
+            return;
+        }
+        var codes = list.Where(c => c.IsOn).Select(c => c.Code).ToList();
+        if (audio) Cleaner.AudioLanguages = codes;
+        else Cleaner.SubtitleLanguages = codes;
+        Notify(nameof(AudioLanguagesText), nameof(SubtitleLanguagesText));
+        OptionsChanged();
     }
 
     public bool KeepOriginalAudio
@@ -476,6 +504,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _cts = new CancellationTokenSource();
         IsRunning = true;
         Results.IsRunningOrRan = true;
+        _runKept.Clear();
+        _runKeptBytes = 0;
         var start = DateTime.Now;
         using var report = new RunReport(chain.FileName, Folder, Runner.Describe(chain, Run), start);
         ReportDir = report.Dir;
@@ -499,7 +529,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 if (result.Ok) ok++;
                 else if (result.Outcome == FileOutcome.Stopped) stopped++;
                 else if (result.Outcome == FileOutcome.Failed) { failed++; Log($"Failed: {row.Name}: {result.Message}"); }
-                if (result.KeptAt != null) keptAny = true;
+                if (result.KeptAt != null)
+                {
+                    keptAny = true;
+                    _runKept.Add(result.KeptAt);
+                    _runKeptBytes += row.Plan.Size;
+                }
             }
         }
         finally
@@ -525,6 +560,56 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     [ObservableProperty] public partial string? LastRunText { get; set; }
+
+    // ---------- the originals the last run kept ----------
+
+    private readonly List<string> _runKept = [];
+    private long _runKeptBytes;
+
+    /// <summary>The originals the last run kept are still there to delete in one go.</summary>
+    public bool HasRunKept => _runKept.Count > 0 && !IsBusy;
+    public string RunKeptText => $"Delete this run's {Format.Plural(_runKept.Count, "original")} ({Format.Size(_runKeptBytes)})…";
+
+    private void RunKeptChanged() => Notify(nameof(HasRunKept), nameof(RunKeptText));
+
+    /// <summary>Deletes for good the originals the last run replaced, once the new files have been checked (in Plex, say).</summary>
+    [RelayCommand]
+    private async Task DeleteRunOriginals()
+    {
+        if (!HasRunKept) return;
+        if (ConfirmDialog != null && !await ConfirmDialog($"Delete {Format.Plural(_runKept.Count, "original")} for good?",
+                $"The originals this run replaced ({Format.Size(_runKeptBytes)}) are deleted from .reelprep\\originals in {Folder}.\n\n"
+                + "They are deleted permanently, not moved to the Recycle Bin: Windows has no Recycle Bin for network shares, and on a local disk it would keep using the space. "
+                + "Do this once you've checked the new files (in Plex, say). It can't be undone.", "Delete for good"))
+            return;
+        var files = _runKept.ToList();
+        var (deleted, failed) = await System.Threading.Tasks.Task.Run(() => DeleteKept(files));
+        _runKept.Clear();
+        _runKeptBytes = 0;
+        RunKeptChanged();
+        Log($"Deleted {Format.Plural(deleted, "original")} kept by the last run." + (failed > 0 ? $" {failed} couldn't be deleted; see Kept originals…" : ""));
+    }
+
+    private static (int Deleted, int Failed) DeleteKept(List<string> files)
+    {
+        int deleted = 0, failed = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                if (!File.Exists(file)) continue; // already deleted or put back from Kept originals
+                Paths.ClearReadOnly(file);
+                File.Delete(file);
+                deleted++;
+                // Empty folders up to the day folder go too.
+                for (var dir = Path.GetDirectoryName(file); dir != null && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()
+                     && !Path.GetFileName(dir).Equals(Originals.DirName, StringComparison.OrdinalIgnoreCase); dir = Path.GetDirectoryName(dir))
+                    Directory.Delete(dir);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; }
+        }
+        return (deleted, failed);
+    }
 
     partial void OnLastRunTextChanged(string? value) => ResultsChanged();
 

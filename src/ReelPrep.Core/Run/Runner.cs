@@ -423,7 +423,7 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
     private static void Options(StringBuilder sb, object options)
     {
         if (options is AudioOptions a) sb.Append("Mode: ").AppendLine(a.ModeName).Append("Copy tracks already in the target format: ").AppendLine(a.SkipCompatible ? "yes" : "no");
-        if (options is CleanerOptions c) sb.Append("Keep language: ").AppendLine(Language.Label(c.Language)).Append("Keep original-language audio too: ").AppendLine(c.KeepOriginalAudio ? "yes" : "no");
+        if (options is CleanerOptions c) sb.Append("Keep audio in: ").AppendLine(Language.Labels(c.AudioLanguages)).Append("Keep subtitles in: ").AppendLine(Language.Labels(c.SubtitleLanguages)).Append("Keep original-language audio too: ").AppendLine(c.KeepOriginalAudio ? "yes" : "no");
     }
 
     private static void Settings(StringBuilder sb, RunSettings s)

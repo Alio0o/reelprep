@@ -6,12 +6,31 @@ namespace ReelPrep.Core.Tasks;
 
 public sealed class CleanerOptions
 {
-    /// <summary>The language to keep (ISO 639-2).</summary>
-    public string Language { get; set; } = "eng";
-    /// <summary>When the preferred-language audio exists, also keep the original-language track (for dubbed films).</summary>
+    /// <summary>Audio languages to keep (ISO 639-2); other audio is removed when any of these is there.</summary>
+    public List<string> AudioLanguages { get; set; } = ["eng"];
+    /// <summary>Subtitle languages to keep (ISO 639-2); other subtitles are removed.</summary>
+    public List<string> SubtitleLanguages { get; set; } = ["eng"];
+    /// <summary>When audio in a chosen language exists, also keep the original-language track (for dubbed films).</summary>
     public bool KeepOriginalAudio { get; set; }
 
-    public CleanerOptions Clone() => (CleanerOptions)MemberwiseClone();
+    /// <summary>Settings saved before there were lists: one language for audio and subtitles.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("Language")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldLanguage
+    {
+        get => null;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            AudioLanguages = [value];
+            SubtitleLanguages = [value];
+        }
+    }
+
+    public CleanerOptions Clone() => new()
+    {
+        AudioLanguages = [.. AudioLanguages], SubtitleLanguages = [.. SubtitleLanguages], KeepOriginalAudio = KeepOriginalAudio,
+    };
 }
 
 /// <summary>
@@ -24,7 +43,7 @@ public sealed partial class LightCleanerTask : IMediaTask
 {
     public string Id => "light-cleaner";
     public string Name => "Light cleaner";
-    public string Description => "Keeps English audio and subtitles, removes the rest, cleans titles, tags and track names. Video is never re-encoded.";
+    public string Description => "Keeps audio and subtitles in your languages, removes the rest, cleans titles, tags and track names. Video is never re-encoded.";
     public IReadOnlyList<ToolId> AnalyzeTools => [ToolId.Mkvmerge];
     public IReadOnlyList<ToolId> RunTools => [ToolId.Mkvmerge, ToolId.Mkvpropedit];
 
@@ -47,18 +66,22 @@ public sealed partial class LightCleanerTask : IMediaTask
             return TaskHelpers.NotHandled(path, Id, $"mkvmerge can read {info.Container} files but can't remux them", info.Size);
 
         var output = Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase) ? path : Path.ChangeExtension(path, ".mkv");
-        var lang = o.Language;
-        var langLabel = Language.Label(lang);
+        List<string> audioList = o.AudioLanguages.Count > 0 ? o.AudioLanguages : ["eng"];
+        List<string> subList = o.SubtitleLanguages.Count > 0 ? o.SubtitleLanguages : ["eng"];
+        var audioLangs = audioList.ToHashSet();
+        var subLangs = subList.ToHashSet();
+        var audioLabel = Language.Labels(audioList);
+        var subLabel = Language.Labels(subList);
         var changes = new List<TrackChange>();
 
-        // Audio: the preferred language when there is any, otherwise everything.
+        // Audio: the chosen languages when there is any, otherwise everything.
         var audio = info.Audio.ToList();
         var matches = audio.ToDictionary(t => t.Id, Language.Identify);
-        var preferred = audio.Where(t => matches[t.Id].Code == lang).ToList();
+        var preferred = audio.Where(t => audioLangs.Contains(matches[t.Id].Code)).ToList();
         var keepAudio = preferred.Count > 0 ? preferred.Select(t => t.Id).ToHashSet() : audio.Select(t => t.Id).ToHashSet();
         if (o.KeepOriginalAudio && preferred.Count > 0)
         {
-            var original = audio.Where(t => matches[t.Id].Code != lang).OrderByDescending(t => t.Default).FirstOrDefault();
+            var original = audio.Where(t => !audioLangs.Contains(matches[t.Id].Code)).OrderByDescending(t => t.Default).FirstOrDefault();
             if (original != null) keepAudio.Add(original.Id);
         }
 
@@ -70,6 +93,11 @@ public sealed partial class LightCleanerTask : IMediaTask
             overrides != null && overrides.TryGetValue(t.Id, out var a) && a is TrackAction.Keep or TrackAction.Drop ? a : recommended;
 
         var keptAudioIds = audio.Where(t => Choose(t, keepAudio.Contains(t.Id) ? TrackAction.Keep : TrackAction.Drop) == TrackAction.Keep).Select(t => t.Id).ToList();
+        // Kept audio in more than one language is named by language ("English", "Hindi"), so the player's list says
+        // which is which; otherwise "Audio", or "Audio 1", "Audio 2".
+        var keptLabels = keptAudioIds.Select(id => matches[id]).Select(m => m.Known ? m.Label : "Audio").ToList();
+        bool byLanguage = keptLabels.Distinct().Count() > 1;
+        var labelSeen = new Dictionary<string, int>();
         int audioNo = 0;
         foreach (var t in info.Tracks)
         {
@@ -84,13 +112,20 @@ public sealed partial class LightCleanerTask : IMediaTask
                     var rec = keepAudio.Contains(t.Id) ? TrackAction.Keep : TrackAction.Drop;
                     var act = Choose(t, rec);
                     var why = rec == TrackAction.Keep
-                        ? preferred.Count == 0 ? $"No {langLabel} audio in this file, so all audio is kept" :
-                          m.Code == lang ? $"{langLabel} ({m.Why})" : $"Original-language audio, kept by your option ({m.Why})"
-                        : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); the {langLabel} audio is kept";
+                        ? preferred.Count == 0 ? $"No {audioLabel} audio in this file, so all audio is kept" :
+                          audioLangs.Contains(m.Code) ? $"{m.Label} ({m.Why})" : $"Original-language audio, kept by your option ({m.Why})"
+                        : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); only {audioLabel} audio is kept";
                     if (act == TrackAction.Keep)
                     {
                         audioNo++;
-                        var name = keptAudioIds.Count > 1 ? $"Audio {audioNo}" : "Audio";
+                        string name;
+                        if (byLanguage)
+                        {
+                            var label = m.Known ? m.Label : "Audio";
+                            int seen = labelSeen[label] = labelSeen.GetValueOrDefault(label) + 1;
+                            name = keptLabels.Count(l => l == label) > 1 ? $"{label} {seen}" : label;
+                        }
+                        else name = keptAudioIds.Count > 1 ? $"Audio {audioNo}" : "Audio";
                         // The audio language is kept as it is (as the script did).
                         changes.Add(Relabel(t, act, rec, [TrackAction.Keep, TrackAction.Drop], why, name, null, m));
                     }
@@ -100,12 +135,12 @@ public sealed partial class LightCleanerTask : IMediaTask
                 case TrackType.Subtitle:
                 {
                     var m = subMatches[t.Id];
-                    bool match = m.Code == lang;
+                    bool match = subLangs.Contains(m.Code);
                     var rec = match ? TrackAction.Keep : TrackAction.Drop;
                     var act = Choose(t, rec);
-                    var why = match ? $"{langLabel} ({m.Why})"
-                        : subs.Any(s => subMatches[s.Id].Code == lang) ? $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); only {langLabel} subtitles are kept"
-                        : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); no {langLabel} subtitles here, so all are removed";
+                    var why = match ? $"{m.Label} ({m.Why})"
+                        : subs.Any(s => subLangs.Contains(subMatches[s.Id].Code)) ? $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); only {subLabel} subtitles are kept"
+                        : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); no {subLabel} subtitles here, so all are removed";
                     if (act == TrackAction.Keep)
                     {
                         var label = m.Known ? m.Label : "";

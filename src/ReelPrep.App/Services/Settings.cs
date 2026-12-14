@@ -13,12 +13,10 @@ public sealed class AppSettings
 {
     public List<string> RecentFolders { get; set; } = [];
     public string? LastFolder { get; set; }
-    /// <summary>The task picked before chains existed; read once to fill <see cref="ChosenTasks"/>.</summary>
+    /// <summary>The task picked in the sidebar.</summary>
     public string? TaskId { get; set; }
-    /// <summary>Ticked tasks (by id); they run in the order of <see cref="TaskOrder"/>.</summary>
-    public List<string> ChosenTasks { get; set; } = [];
-    /// <summary>The order the tasks are listed in, which is the order they run in.</summary>
-    public List<string> TaskOrder { get; set; } = [];
+    /// <summary>Per task, the tasks ticked to run after it on each file (by id), e.g. the light cleaner after the audio converter.</summary>
+    public Dictionary<string, List<string>> AddOns { get; set; } = [];
     public CleanerOptions Cleaner { get; set; } = new();
     public AudioOptions Audio { get; set; } = new();
     public RunSettings Run { get; set; } = new();

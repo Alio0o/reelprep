@@ -15,10 +15,12 @@ and only then put in its place. When a file only needs new labels, it isn't copi
 ## Tasks
 
 - **Light cleaner** (any video file)
-  - Keeps the audio and subtitles in your language (English by default) and removes the rest. Files with no audio
-    in your language keep all their audio. Optionally keeps the original-language audio as well, for dubbed films.
-  - Names tracks plainly (`Audio`, `English Subtitles`, `English Subtitles (Forced)`, `(SDH)`), sets the file title
-    from the file name, and removes leftover tags (release notes, encoder names, statistics).
+  - Keeps the audio in the languages you pick and the subtitles in the languages you pick (English by default; tick
+    several, e.g. English and Hindi), and removes the rest. Files with none of your audio languages keep all their
+    audio. Optionally keeps the original-language audio as well, for dubbed films.
+  - Names tracks plainly (`Audio`, or `English` and `Hindi` when several languages are kept; `English Subtitles`,
+    `English Subtitles (Forced)`, `(SDH)`), sets the file title from the file name, and removes leftover tags
+    (release notes, encoder names, statistics).
   - Never re-encodes anything. Subtitle formats and embedded fonts are kept; chapters too.
   - **Header-only when possible:** if only names, titles or tags change, the file is edited in place (mkvpropedit):
     a few kilobytes written, nothing copied. Handy on a NAS. A new file is written only when tracks are removed or
@@ -31,22 +33,21 @@ and only then put in its place. When a file only needs new labels, it isn't copi
   - Video, subtitles, chapters and fonts are copied untouched. Stale titles like "DTS 5.1" on a converted track are
     cleared ("Commentary" is kept).
 
-### Several tasks in one go
+### The light cleaner after another task
 
-Tick more than one task in the sidebar and each file goes through all of them, in the order listed (move a task up
-or down with its arrows). For example the audio converter, then the light cleaner on the converted file.
+A task can take the tasks after it along: in the audio converter's options, tick **Then run the light cleaner on
+each file**, and each file is converted, then cleaned (with the light cleaner's options, shown below the tick box).
+The light cleaner still runs on its own for folders that need no conversion.
 
-- **Analyze shows every step** under each file: step 1 planned on the file as it is, step 2 on what step 1 will leave,
-  and so on. Track choices can be changed per step. When the run gets to a step, it is planned again on the real
-  result of the step before.
+- **Analyze shows every step** under each file: step 1 planned on the file as it is, step 2 on what step 1 will leave.
+  Track choices can be changed per step. When the run gets to a step, it is planned again on the real result of the
+  step before.
 - **Your original is replaced once, at the end.** The steps work one after the other on a copy in `.reelprep\work`;
   only when the last step's result has passed its check does it replace the original (which is kept, if that's your
-  choice: the true original, not an in-between file). If a step fails, the original stays exactly as it was. When
-  every step is a header-only edit, they simply edit the file in place, one after the other.
-- If a task skips a file's format that an earlier step changes (the audio converter skips AVI; the light cleaner turns
-  AVI into MKV), the file's notes say so, and putting that task later does both.
+  choice: the true original, not an in-between file). If a step fails, the original stays exactly as it was.
+- Files the audio converter skips (AVI, or nothing to convert) are still cleaned.
 
-![Two tasks in one go: each file shows its steps, the second planned on the result of the first](docs/images/6-chain-analyzed.png)
+![The audio converter with the light cleaner afterwards: each file shows its two steps](docs/images/6-chain-analyzed.png)
 
 ## How it keeps your files safe
 
@@ -59,7 +60,10 @@ or down with its arrows). For example the audio converter, then the light cleane
   as it was or finished. Unfinished new files are hidden and cleaned up at the next Analyze; a swap that was cut
   short is completed or undone from a small journal.
 - **Your choice per run for the originals:** keep them in `.reelprep\originals` next to your videos (Plex ignores
-  it; deleted after 14 days or when you empty them in one go, and you can put any back), or delete them right away.
+  it, and you can put any back), or delete them right away. Once you've checked the new files in Plex, **Delete this
+  run's originals** (next to the run's summary) deletes the ones that run kept, for good. Anything left is deleted
+  after 14 days, or emptied in one go from Kept originals. There's no Recycle Bin on a network share, so deleting
+  is permanent either way.
 - **Modified dates are kept,** so Plex doesn't see an old film as newly added. Read-only files stay read-only.
 - **A report for every run** (`%LOCALAPPDATA%\ReelPrep\runs`): a CSV of what happened to each file, the exact tool
   commands and their output.
