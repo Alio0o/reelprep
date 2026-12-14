@@ -461,8 +461,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         catch (OperationCanceledException) { Log("Analyze stopped."); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ToolMissingException or ArgumentException)
         {
-            Error = ex.Message;
-            Log("Analyze failed: " + ex.Message);
+            // Never a blank banner: an error without text (a broken install, say) still says what it was and where the details are.
+            CrashLog.Write(ex);
+            Error = CrashLog.Describe(ex);
+            Log("Analyze failed: " + Error);
         }
         finally
         {
@@ -798,7 +800,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            Error = "Couldn't install: " + ex.Message;
+            Error = "Couldn't install: " + CrashLog.Describe(ex);
         }
     }
 

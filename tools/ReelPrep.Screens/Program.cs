@@ -180,6 +180,14 @@ internal static class Program
             Console.WriteLine($"\n  {result.Plans.Count} files in {(DateTime.Now - started).TotalSeconds:0.0}s: " +
                 string.Join(", ", result.Plans.GroupBy(p => p.Action).Select(g => $"{g.Count()} {g.Key}")));
         }
+        Console.WriteLine("===== Audio converter + Light cleaner");
+        try
+        {
+            var chained = new Core.Tasks.TaskChain([new Core.Tasks.ChainStep(new AudioConverterTask(), new AudioOptions()), new Core.Tasks.ChainStep(new LightCleanerTask(), new CleanerOptions())]);
+            var r = Core.Run.Analyzer.AnalyzeAsync(folder, chained, tools, _ => { }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+            Console.WriteLine($"  {r.Plans.Count} files: " + string.Join(", ", r.Plans.GroupBy(p => p.Action).Select(g => $"{g.Count()} {g.Key}")));
+        }
+        catch (Exception ex) { Console.WriteLine("  FAILED: " + ex); }
         return 0;
     }
 

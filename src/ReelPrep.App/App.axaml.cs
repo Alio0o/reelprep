@@ -63,6 +63,12 @@ internal static class CrashLog
 {
     public static string FilePath => Path.Join(Core.Paths.DataDir, "crash.log");
 
+    /// <summary>The error's own text, or (when it has none) what kind of error it was and where the details are.</summary>
+    public static string Describe(Exception ex) =>
+        string.IsNullOrWhiteSpace(ex.Message)
+            ? $"ReelPrep hit an error with no description ({ex.GetType().Name}). Close ReelPrep and open it again; details are in {FilePath}."
+            : ex.Message;
+
     public static void Write(Exception ex)
     {
         try

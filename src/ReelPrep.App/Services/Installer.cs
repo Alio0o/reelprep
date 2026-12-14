@@ -48,6 +48,10 @@ public static class Installer
         Directory.CreateDirectory(InstallDir);
         if (!RunningInstalled)
         {
+            // A running exe that is renamed away (to .old) keeps running but can no longer read the rest of itself: its next
+            // Analyze or Run fails with an empty error. So the installed copy must be closed first.
+            if (InstalledCopyRunning())
+                throw new InvalidOperationException("ReelPrep is open from its installed folder. Close it, then install again.");
             CopyReplacing(source, InstalledExe);
             foreach (var extra in Extras)
                 if (File.Exists(Path.Join(sourceDir, extra))) CopyReplacing(Path.Join(sourceDir, extra), Path.Join(InstallDir, extra));
@@ -69,6 +73,22 @@ public static class Installer
         key.SetValue("EstimatedSize", (int)Math.Min(sizeKb, int.MaxValue), RegistryValueKind.DWord);
         key.SetValue("NoModify", 1, RegistryValueKind.DWord);
         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+    }
+
+    /// <summary>Another process (not this one) running the installed ReelPrep.exe.</summary>
+    public static bool InstalledCopyRunning()
+    {
+        int me = Environment.ProcessId;
+        foreach (var p in Process.GetProcessesByName("ReelPrep"))
+        {
+            using (p)
+            {
+                if (p.Id == me) continue;
+                try { if (string.Equals(p.MainModule?.FileName, InstalledExe, StringComparison.OrdinalIgnoreCase)) return true; }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            }
+        }
+        return false;
     }
 
     /// <summary>A copy of a running exe can't be overwritten, but it can be renamed out of the way.</summary>
