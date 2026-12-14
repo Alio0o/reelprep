@@ -96,9 +96,9 @@ public partial class MainWindow : Window
 
     private void OnColumnDrag(object? sender, VectorEventArgs e)
     {
-        // Dragging moves the edge on screen; the chosen width changes by as much at the current scale.
+        // The edge follows the pointer: the column on its left changes by as much, the ones on its right move along.
         if (sender is Control { Tag: string column })
-            ResultColumns.Current.Set(column, ResultColumns.Current.Get(column) + e.Vector.X / ResultColumns.Current.Scale);
+            ResultColumns.Current.Drag(column, e.Vector.X);
     }
 
     private void OnTreeHeaderSizeChanged(object? sender, SizeChangedEventArgs e) =>

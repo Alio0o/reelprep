@@ -55,6 +55,7 @@ internal static class Program
         vm.ConfirmDialog = (_, _, _) => Task.FromResult(true);
         Wait(vm.StartAsync());
         if (Environment.GetEnvironmentVariable("REELPREP_PROGRESS_CHECK") == "1") return ProgressCheck.Run(vm, media);
+        if (Environment.GetEnvironmentVariable("REELPREP_DRAG_CHECK") == "1") return DragCheck.Run(window, vm, media, outDir);
         vm.Activity.Clear(); // the tool lines show where they are installed on this PC
 
         // 0. Empty state.

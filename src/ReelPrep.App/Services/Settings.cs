@@ -102,35 +102,39 @@ public sealed class LayoutSettings
 }
 
 /// <summary>
-/// Widths of the results columns (the name column takes the rest). Shared by the header and every row, changed by
-/// dragging the header edges, and remembered between runs.
+/// Widths of the results columns, as in Explorer: Name, Size, After and Tracks have a width each, set by dragging the
+/// edge to their right, and "What happens" takes the rest. Dragging an edge moves it with the pointer: the column
+/// on its left grows or shrinks, the ones on its right move along, and the last column gives or takes the room.
+/// Shared by the header and every row, and remembered between runs.
 /// </summary>
 public sealed partial class ResultColumns : ObservableObject
 {
     public const double Min = 48;
+    public const double NameMinWidth = 140;
+    /// <summary>Room the last column ("What happens") always keeps.</summary>
+    public const double ActionMin = 160;
 
     // Before Current: static fields start in order, and the constructor reads these.
     public static readonly IReadOnlyDictionary<string, double> Defaults = new Dictionary<string, double>
     {
-        [nameof(Size)] = 100, [nameof(After)] = 104, [nameof(Tracks)] = 300, [nameof(Action)] = 270,
+        [nameof(Name)] = 280, [nameof(Size)] = 90, [nameof(After)] = 90, [nameof(Tracks)] = 220,
     };
 
     public static ResultColumns Current { get; } = new();
 
     private ResultColumns() => Reset();
 
-    /// <summary>Room the name column always keeps; the other columns shrink together to leave it.</summary>
-    public const double NameMin = 220;
-
+    [ObservableProperty] public partial double Name { get; set; }
     [ObservableProperty] public partial double Size { get; set; }
     [ObservableProperty] public partial double After { get; set; }
     [ObservableProperty] public partial double Tracks { get; set; }
-    [ObservableProperty] public partial double Action { get; set; }
 
+    public double NameShown => Name * Scale;
     public double SizeShown => Size * Scale;
     public double AfterShown => After * Scale;
     public double TracksShown => Tracks * Scale;
-    public double ActionShown => Action * Scale;
+    /// <summary>The Name column's width for the grids (a ColumnDefinition takes a GridLength).</summary>
+    public Avalonia.Controls.GridLength NameColumn => new(NameShown);
 
     private double _available;
 
@@ -146,14 +150,18 @@ public sealed partial class ResultColumns : ObservableObject
         }
     }
 
-    public double Scale
+    private double Sum => Name + Size + After + Tracks;
+
+    /// <summary>1 while everything fits; below 1 when the window is too narrow, so all columns shrink together.</summary>
+    public double Scale => _available <= 0 || Sum <= 0 ? 1 : Math.Clamp((_available - ActionMin) / Sum, 0.3, 1);
+
+    /// <summary>Moves the edge right of <paramref name="name"/> by <paramref name="dx"/> pixels on screen.</summary>
+    public void Drag(string name, double dx)
     {
-        get
-        {
-            double sum = Size + After + Tracks + Action;
-            if (_available <= 0 || sum <= 0) return 1;
-            return Math.Clamp((_available - NameMin) / sum, 0.45, 1);
-        }
+        double scale = Scale;
+        // Growing stops where the last column would get narrower than its minimum.
+        if (dx > 0 && _available > 0) dx = Math.Min(dx, Math.Max(0, _available - ActionMin - Sum * scale));
+        Set(name, Get(name) + dx / scale);
     }
 
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
@@ -165,6 +173,7 @@ public sealed partial class ResultColumns : ObservableObject
     private void NotifyShown()
     {
         foreach (var name in Defaults.Keys) OnPropertyChanged(name + "Shown");
+        OnPropertyChanged(nameof(NameColumn));
     }
 
     public void Reset()
@@ -174,23 +183,25 @@ public sealed partial class ResultColumns : ObservableObject
 
     public double Get(string name) => name switch
     {
-        nameof(Size) => Size, nameof(After) => After, nameof(Tracks) => Tracks, nameof(Action) => Action, _ => 0,
+        nameof(Name) => Name, nameof(Size) => Size, nameof(After) => After, nameof(Tracks) => Tracks, _ => 0,
     };
 
     public void Set(string name, double width)
     {
-        width = Math.Clamp(width, Min, 900);
+        width = Math.Clamp(width, name == nameof(Name) ? NameMinWidth : Min, 1200);
         switch (name)
         {
+            case nameof(Name): Name = width; break;
             case nameof(Size): Size = width; break;
             case nameof(After): After = width; break;
             case nameof(Tracks): Tracks = width; break;
-            case nameof(Action): Action = width; break;
         }
     }
 
     public void LoadFrom(LayoutSettings layout)
     {
+        // Widths saved before the Name column had one of its own are left at the defaults: they were set the old way.
+        if (!layout.Columns.ContainsKey(nameof(Name))) return;
         foreach (var (name, width) in layout.Columns)
             if (Defaults.ContainsKey(name) && width > 0) Set(name, width);
     }

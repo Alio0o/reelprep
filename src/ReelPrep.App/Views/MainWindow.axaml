@@ -480,9 +480,13 @@
                         </StackPanel>
 
                         <!-- Column headers: drag an edge to resize a column; double-click "Name" for the default widths -->
-                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="30" SizeChanged="OnTreeHeaderSizeChanged">
-                            <TextBlock Classes="cell head" Text="Name" Background="Transparent" Tag="reset" Padding="44,0,0,0"
-                                       DoubleTapped="OnColumnsReset" ToolTip.Tip="Drag the edges between column titles to resize them. Double-click here for the default widths." />
+                        <Grid Grid.Row="1"  Height="30" SizeChanged="OnTreeHeaderSizeChanged">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding NameColumn, Source={x:Static svc:ResultColumns.Current}}" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Panel>
+                                <TextBlock Classes="cell head" Text="Name" Background="Transparent" Tag="reset" Padding="44,0,0,0"
+                                           DoubleTapped="OnColumnsReset" ToolTip.Tip="Drag the edges between column titles to resize them. Double-click here for the default widths." />
+                                <Thumb Classes="col" Tag="Name" DragDelta="OnColumnDrag" DragCompleted="OnColumnDragDone" />
+                            </Panel>
                             <Panel Grid.Column="1" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}">
                                 <TextBlock Classes="cell head" Text="Size" HorizontalAlignment="Right" />
                                 <Thumb Classes="col" Tag="Size" DragDelta="OnColumnDrag" DragCompleted="OnColumnDragDone" />
@@ -495,9 +499,8 @@
                                 <TextBlock Classes="cell head" Text="Tracks" />
                                 <Thumb Classes="col" Tag="Tracks" DragDelta="OnColumnDrag" DragCompleted="OnColumnDragDone" />
                             </Panel>
-                            <Panel Grid.Column="4" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}">
+                            <Panel Grid.Column="4">
                                 <TextBlock Classes="cell head" Text="What happens" />
-                                <Thumb Classes="col" Tag="Action" DragDelta="OnColumnDrag" DragCompleted="OnColumnDragDone" />
                             </Panel>
                         </Grid>
 
@@ -508,7 +511,8 @@
                                     <ListBox.DataTemplates>
                                         <!-- Folder -->
                                         <DataTemplate DataType="vm:FolderRow">
-                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="30" Background="Transparent" DoubleTapped="OnRowDoubleTapped">
+                                            <Grid  Height="30" Background="Transparent" DoubleTapped="OnRowDoubleTapped">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding NameColumn, Source={x:Static svc:ResultColumns.Current}}" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                                 <DockPanel Margin="{Binding Indent}" HorizontalSpacing="5" VerticalAlignment="Center">
                                                     <Button Classes="arrow" Command="{Binding ToggleExpandCommand}" Foreground="{DynamicResource RpSecondary}" Padding="4,0,2,0">
                                                         <Panel>
@@ -523,7 +527,7 @@
                                                 <TextBlock Grid.Column="1" Classes="cell" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding SizeText}" FontWeight="SemiBold" />
                                                 <TextBlock Grid.Column="2" Classes="cell" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding AfterText}" Classes.secondary="True" />
                                                 <TextBlock Grid.Column="3" Classes="cell secondary" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" />
-                                                <Grid Grid.Column="4" ColumnDefinitions="Auto,*" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}">
+                                                <Grid Grid.Column="4" ColumnDefinitions="Auto,*">
                                                     <ProgressBar Classes="row" Classes.done="{Binding ProgressDone}" Value="{Binding Percent}" Width="54" IsVisible="{Binding ShowProgress}" Margin="12,0,0,0" />
                                                     <TextBlock Grid.Column="1" Classes="cell" Text="{Binding ActionText}" Padding="10,0"
                                                                Classes.act-rewrite="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=rewrite}"
@@ -535,7 +539,8 @@
                                         </DataTemplate>
                                         <!-- File -->
                                         <DataTemplate DataType="vm:FileRow">
-                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="30" Background="Transparent" DoubleTapped="OnRowDoubleTapped">
+                                            <Grid  Height="30" Background="Transparent" DoubleTapped="OnRowDoubleTapped">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding NameColumn, Source={x:Static svc:ResultColumns.Current}}" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                                 <DockPanel Margin="{Binding Indent}" HorizontalSpacing="5" VerticalAlignment="Center">
                                                     <Button Classes="arrow" Command="{Binding ToggleExpandCommand}" IsVisible="{Binding HasChildren}" Foreground="{DynamicResource RpSecondary}" Padding="4,0,2,0">
                                                         <Panel>
@@ -551,7 +556,7 @@
                                                 <TextBlock Grid.Column="1" Classes="cell" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding SizeText}" />
                                                 <TextBlock Grid.Column="2" Classes="cell secondary" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding AfterText}" />
                                                 <TextBlock Grid.Column="3" Classes="cell secondary" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" />
-                                                <Grid Grid.Column="4" ColumnDefinitions="Auto,*" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}">
+                                                <Grid Grid.Column="4" ColumnDefinitions="Auto,*">
                                                     <ProgressBar Classes="row" Classes.done="{Binding ProgressDone}" Value="{Binding Percent}" Width="54" IsVisible="{Binding ShowProgress}" Margin="12,0,0,0" />
                                                     <TextBlock Grid.Column="1" Classes="cell" Text="{Binding ActionText}" Padding="10,0" ToolTip.Tip="{Binding ActionText}"
                                                                Classes.act-rewrite="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=rewrite}"
@@ -564,7 +569,8 @@
                                         </DataTemplate>
                                         <!-- A step of a chain, above its tracks -->
                                         <DataTemplate DataType="vm:StageRow">
-                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="26" Background="Transparent">
+                                            <Grid  Height="26" Background="Transparent">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding NameColumn, Source={x:Static svc:ResultColumns.Current}}" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                                 <StackPanel Orientation="Horizontal" Margin="{Binding Indent}" Spacing="7" VerticalAlignment="Center">
                                                     <Path Classes="icon dim" Data="{StaticResource IconArrowRight}" Width="13" Height="13" />
                                                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" />
@@ -572,7 +578,7 @@
                                                 <Border Grid.Column="1" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" />
                                                 <TextBlock Grid.Column="2" Classes="cell secondary" FontSize="12" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding AfterText}" />
                                                 <TextBlock Grid.Column="3" Classes="cell muted" FontSize="12" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" />
-                                                <TextBlock Grid.Column="4" Classes="cell" FontSize="12" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding ActionText}" Padding="10,0" ToolTip.Tip="{Binding ActionText}"
+                                                <TextBlock Grid.Column="4" Classes="cell" FontSize="12" Text="{Binding ActionText}" Padding="10,0" ToolTip.Tip="{Binding ActionText}"
                                                            Classes.act-rewrite="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=rewrite}"
                                                            Classes.act-inplace="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=inplace}"
                                                            Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}"
@@ -581,7 +587,8 @@
                                         </DataTemplate>
                                         <!-- Track -->
                                         <DataTemplate DataType="vm:TrackRow">
-                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="26" Background="Transparent">
+                                            <Grid  Height="26" Background="Transparent">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding NameColumn, Source={x:Static svc:ResultColumns.Current}}" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                                 <StackPanel Orientation="Horizontal" Margin="{Binding Indent}" Spacing="7" VerticalAlignment="Center">
                                                     <Panel Width="14">
                                                         <Path Classes="icon dim" Data="{StaticResource IconSpeaker}" Width="13" Height="13" IsVisible="{Binding IsAudio}" />
@@ -593,7 +600,7 @@
                                                 <TextBlock Grid.Column="1" Classes="cell muted" FontSize="12" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding SizeText}" />
                                                 <Border Grid.Column="2" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" />
                                                 <TextBlock Grid.Column="3" Classes="cell" FontSize="12" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" ToolTip.Tip="{Binding TracksText}" />
-                                                <Panel Grid.Column="4" Width="{Binding ActionShown, Source={x:Static svc:ResultColumns.Current}}">
+                                                <Panel Grid.Column="4">
                                                     <Button Classes="choice" Command="{Binding CycleCommand}" IsVisible="{Binding CanChange}" Padding="10,0" VerticalAlignment="Center"
                                                             ToolTip.Tip="Click to change what happens to this track">
                                                         <TextBlock Text="{Binding ActionText}" FontSize="12" TextTrimming="CharacterEllipsis"
