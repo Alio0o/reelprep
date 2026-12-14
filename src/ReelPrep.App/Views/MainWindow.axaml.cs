@@ -25,6 +25,38 @@ public partial class MainWindow : Window
         PositionChanged += (_, _) => RememberNormalBounds();
         Resized += (_, _) => RememberNormalBounds();
         Closing += OnClosing;
+        // A folder dragged from Explorer onto any part of the window opens it.
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragEnterEvent, OnDragOver);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => { if (Vm != null) Vm.IsDropTarget = false; });
+        AddHandler(DragDrop.DropEvent, OnDrop);
+    }
+
+    // ---------- dropping a folder on the window ----------
+
+    private static string? DroppedPath(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).FirstOrDefault(p => !string.IsNullOrEmpty(p));
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        bool ok = Vm is { IsBusy: false } && e.DataTransfer.Contains(DataFormat.File);
+        e.DragEffects = ok ? DragDropEffects.Link : DragDropEffects.None;
+        if (Vm != null) Vm.IsDropTarget = ok;
+        e.Handled = true;
+    }
+
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        if (Vm == null) return;
+        Vm.IsDropTarget = false;
+        if (DroppedPath(e) is { } path) Vm.UseDropped(path);
+        e.Handled = true;
+    }
+
+    private void OnRemoveRecent(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: string folder }) Vm?.RemoveRecentFolderCommand.Execute(folder);
     }
 
     /// <summary>Closing during a run asks first. Never shuts the app down from in here (that recursed in HomeSync).</summary>

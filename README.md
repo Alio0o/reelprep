@@ -83,7 +83,7 @@ uninstall it. No admin rights needed. `ReelPrep.exe --install` and `--uninstall`
 
 ## Using it
 
-1. **Choose a folder**: a drive, a USB disk, or a NAS share (found on the network, or type `\\server\share`).
+1. **Choose a folder**: a drive, a USB disk, or a NAS share (found on the network, or type `\\server\share`). Or drag a folder from Explorer onto the window. Recent folders are listed on the left; **Clear** (or File → Clear recent folders) empties the list, and right-click → Remove takes off one.
 2. Pick a task and press **Analyze** (F5). The summary says how many files need a rewrite, how many only a header
    edit, how many have audio to convert, and how much will be written.
 3. Look through the tree, change anything you like, and press **Run** (F7). Each file shows its own progress; **Stop**

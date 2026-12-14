@@ -126,21 +126,13 @@
         </Style>
     </Window.Styles>
 
+    <Panel>
     <DockPanel>
         <!-- Menu -->
         <Menu DockPanel.Dock="Top" Padding="6,2" Background="{DynamicResource RpBrandBar}">
             <MenuItem Header="_File">
                 <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
-                <MenuItem Header="Recent folders" Classes="recent" ItemsSource="{Binding RecentFolders}">
-                    <MenuItem.Styles>
-                        <!-- Only the folders in the list: a plain "MenuItem > MenuItem" matched "Recent folders" itself -->
-                        <Style Selector="MenuItem.recent > MenuItem" x:DataType="x:String">
-                            <Setter Property="Header" Value="{Binding}" />
-                            <Setter Property="Command" Value="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UseRecentCommand}" />
-                            <Setter Property="CommandParameter" Value="{Binding}" />
-                        </Style>
-                    </MenuItem.Styles>
-                </MenuItem>
+                <MenuItem Header="Clear recent folders" Command="{Binding ClearRecentFoldersCommand}" IsEnabled="{Binding HasRecentFolders}" />
                 <MenuItem Header="Open the folder in Explorer" Command="{Binding OpenFolderCommand}" />
                 <Separator />
                 <MenuItem Header="Quit" Command="{Binding QuitCommand}" />
@@ -248,7 +240,13 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Recent folders" Margin="8,16,0,6" />
+                    <DockPanel DockPanel.Dock="Top" Margin="8,16,4,6">
+                        <Button DockPanel.Dock="Right" Classes="link" Content="Clear" FontSize="12" Command="{Binding ClearRecentFoldersCommand}"
+                                IsVisible="{Binding HasRecentFolders}" ToolTip.Tip="Empty the recent folders list (the open folder stays open)" />
+                        <TextBlock Classes="muted" Text="Recent folders" />
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="8,0,4,0" IsVisible="{Binding !HasRecentFolders}"
+                               Text="None yet. Choose a folder, or drag one from Explorer onto this window." />
                     <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="4,8,4,0">
                         <Button Classes="link" Content="Choose a folder…" Command="{Binding ChooseFolderCommand}" />
                         <Button Classes="link" Content="Kept originals…" Command="{Binding OpenKeptOriginalsCommand}" />
@@ -259,6 +257,11 @@
                             <DataTemplate x:DataType="x:String">
                                 <Button Classes="link" Margin="8,3" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UseRecentCommand}"
                                         CommandParameter="{Binding}" ToolTip.Tip="{Binding}" Foreground="{DynamicResource RpSecondary}">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Remove from this list" Click="OnRemoveRecent" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
                                     <TextBlock Text="{Binding}" TextTrimming="PrefixCharacterEllipsis" FontSize="12" />
                                 </Button>
                             </DataTemplate>
@@ -711,4 +714,14 @@
             </Grid>
         </Grid>
     </DockPanel>
+    <!-- Drop zone: shown while a folder is dragged over the window -->
+    <Border IsVisible="{Binding IsDropTarget}" IsHitTestVisible="False" Background="#F2141A20" Margin="10"
+            BorderBrush="{DynamicResource RpAccent}" BorderThickness="3" CornerRadius="12">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+            <Path Classes="icon" Data="{StaticResource IconFolder}" Width="48" Height="48" Stroke="{DynamicResource RpAccent}" HorizontalAlignment="Center" />
+            <TextBlock Text="Drop to open this folder" FontSize="22" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" />
+            <TextBlock Text="A file opens the folder it's in" FontSize="13" Foreground="#C8FFFFFF" HorizontalAlignment="Center" />
+        </StackPanel>
+    </Border>
+    </Panel>
 </Window>

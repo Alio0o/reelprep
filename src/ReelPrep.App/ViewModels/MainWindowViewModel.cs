@@ -73,6 +73,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         LoadTasks();
         Folder = Settings.LastFolder ?? "";
         foreach (var f in Settings.RecentFolders) RecentFolders.Add(f);
+        RecentFolders.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentFolders));
         Activity.Add($"{DateTime.Now:HH:mm:ss}  ReelPrep {Installer.Version} ready.");
         InitProgress();
     }
@@ -564,6 +565,47 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     [ObservableProperty] public partial string? LastRunText { get; set; }
+
+    // ---------- recent folders ----------
+
+    public bool HasRecentFolders => RecentFolders.Count > 0;
+
+    /// <summary>Empties the recent folders list (the open folder stays open).</summary>
+    [RelayCommand]
+    private void ClearRecentFolders()
+    {
+        if (RecentFolders.Count == 0) return;
+        int n = RecentFolders.Count;
+        Settings.RecentFolders.Clear();
+        Settings.Save();
+        RecentFolders.Clear();
+        OnPropertyChanged(nameof(HasRecentFolders));
+        Log($"Cleared {Format.Plural(n, "recent folder")}.");
+    }
+
+    /// <summary>Takes one folder off the recent folders list.</summary>
+    [RelayCommand]
+    private void RemoveRecentFolder(object? folder)
+    {
+        if (folder is not string path) return;
+        Settings.RecentFolders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
+        Settings.Save();
+        RecentFolders.Remove(path);
+        OnPropertyChanged(nameof(HasRecentFolders));
+    }
+
+    /// <summary>Shown over the window while a folder is dragged onto it.</summary>
+    [ObservableProperty] public partial bool IsDropTarget { get; set; }
+
+    /// <summary>A folder (or a file: its folder) dropped on the window becomes the folder to analyze.</summary>
+    public void UseDropped(string path)
+    {
+        if (IsBusy) { Error = "ReelPrep is busy; drop the folder again once it has finished."; return; }
+        string folder = Directory.Exists(path) ? path : File.Exists(path) ? Path.GetDirectoryName(path)! : "";
+        if (folder.Length == 0) { Error = $"Can't open {path}."; return; }
+        UseFolder(folder);
+        Log($"Folder dropped: {Folder}");
+    }
 
     // ---------- the originals the last run kept ----------
 

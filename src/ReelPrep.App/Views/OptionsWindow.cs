@@ -7,7 +7,7 @@ using ReelPrep.Core.Run;
 
 namespace ReelPrep.App.Views;
 
-/// <summary>Program options: how long kept originals stay, dates, the probe cache.</summary>
+/// <summary>Program options: how long kept originals stay, dates, the probe cache, the recent folders list.</summary>
 public sealed class OptionsWindow : Window
 {
     private OptionsWindow(MainWindowViewModel vm)
@@ -21,6 +21,13 @@ public sealed class OptionsWindow : Window
         var days = new NumericUpDown { Minimum = 1, Maximum = 14, Increment = 1, Value = vm.Settings.KeepDays, FormatString = "0", Width = 120 };
         var keepDates = new CheckBox { Content = "Keep each file's modified date (so Plex doesn't see it as new)", IsChecked = vm.Run.KeepDates };
         var cache = new CheckBox { Content = "Remember what's inside files between analyses (faster re-analyze)", IsChecked = ProbeCache.Enabled };
+        var clearRecent = new Button { Content = vm.HasRecentFolders ? $"Clear recent folders ({vm.RecentFolders.Count})" : "No recent folders", IsEnabled = vm.HasRecentFolders, Classes = { "tool" } };
+        clearRecent.Click += (_, _) =>
+        {
+            vm.ClearRecentFoldersCommand.Execute(null);
+            clearRecent.Content = "Recent folders cleared";
+            clearRecent.IsEnabled = false;
+        };
 
         var ok = new Button { Content = "Save", IsDefault = true, Classes = { "primary" } };
         ok.Click += (_, _) =>
@@ -49,6 +56,11 @@ public sealed class OptionsWindow : Window
                 },
                 keepDates,
                 cache,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 10,
+                    Children = { clearRecent, new TextBlock { Text = "The open folder stays open.", VerticalAlignment = VerticalAlignment.Center, Classes = { "muted" }, FontSize = 12 } },
+                },
                 new TextBlock { Text = "Whether to keep or delete originals, and the full read-through, are chosen per run on the main window.",
                                 TextWrapping = TextWrapping.Wrap, Classes = { "muted" }, FontSize = 12 },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, ok } },

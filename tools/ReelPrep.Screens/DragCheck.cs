@@ -47,35 +47,53 @@ internal static class DragCheck
         return bad;
     }
 
-    /// <summary>Opens File and Recent folders with the mouse and picks a folder: opening File used to crash the app.</summary>
+    /// <summary>
+    /// Opens File with the mouse (it used to crash), clears and removes recent folders, and drops a folder on the
+    /// window as Explorer would: the folder opens, and the drop zone shows while dragging.
+    /// </summary>
     private static int MenuCheck(Window window, MainWindowViewModel vm, string media)
     {
+        int bad = 0;
+        void Report(bool ok, string what) { if (!ok) bad++; Console.WriteLine($"{(ok ? "OK " : "BAD")} {what}"); }
         var other = Path.Join(Path.GetDirectoryName(media)!, "other-folder");
         Directory.CreateDirectory(other);
-        vm.UseFolder(other);
-        vm.UseFolder(media);
         try
         {
+            vm.UseFolder(other);
+            vm.UseFolder(media);
             var file = window.GetVisualDescendants().OfType<MenuItem>().First(m => m.Header as string == "_File");
             Click(window, file);
-            var recent = file.GetLogicalDescendants().OfType<MenuItem>().First(m => m.Header as string == "Recent folders");
-            recent.IsSubMenuOpen = true;
-            Render();
-            var item = recent.GetLogicalDescendants().OfType<MenuItem>().First(m => m.Header as string == other);
-            item.Command!.Execute(item.CommandParameter);
-            Render();
-            bool ok = vm.Folder == other && vm.Error == null;
-            Console.WriteLine($"{(ok ? "OK " : "BAD")} File menu opened, Recent folders opened, picked {Path.GetFileName(other)} (folder now {Path.GetFileName(vm.Folder)}, error: {vm.Error ?? "none"})");
+            var clear = file.GetLogicalDescendants().OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "Clear recent folders");
+            bool noRecentMenu = !file.GetLogicalDescendants().OfType<MenuItem>().Any(m => m.Header as string == "Recent folders");
+            Report(clear is { IsEnabled: true } && noRecentMenu, $"File menu opens; it has Clear recent folders and no Recent folders list ({vm.RecentFolders.Count} recent)");
             file.IsSubMenuOpen = false;
-            vm.UseFolder(media);
             Render();
-            return ok ? 0 : 1;
+
+            vm.RemoveRecentFolderCommand.Execute(other);
+            Report(!vm.RecentFolders.Contains(other) && vm.RecentFolders.Contains(media), "Remove from this list takes off just that folder");
+            vm.ClearRecentFoldersCommand.Execute(null);
+            Render();
+            Report(vm.RecentFolders.Count == 0 && !vm.HasRecentFolders && vm.Folder == media, "Clear empties the list and keeps the open folder");
+
+            // Drag a folder from "Explorer" over the window, then drop it.
+            var data = new DataTransfer();
+            var folderItem = Wait(window.StorageProvider.TryGetFolderFromPathAsync(new Uri(Path.GetFullPath(other)))) ?? throw new InvalidOperationException("no storage folder for " + other);
+            data.Add(DataTransferItem.CreateFile(folderItem));
+            var at = new Point(window.Bounds.Width / 2, window.Bounds.Height / 2);
+            window.DragDrop(at, Avalonia.Input.Raw.RawDragEventType.DragEnter, data, DragDropEffects.Link | DragDropEffects.Copy, RawInputModifiers.None);
+            Render();
+            bool shown = vm.IsDropTarget;
+            window.CaptureRenderedFrame()?.Save(Path.Join(Path.GetDirectoryName(media)!, "drop-zone.png"));
+            window.DragDrop(at, Avalonia.Input.Raw.RawDragEventType.Drop, data, DragDropEffects.Link | DragDropEffects.Copy, RawInputModifiers.None);
+            Render();
+            Report(shown && !vm.IsDropTarget && vm.Folder == other && vm.RecentFolders.FirstOrDefault() == other,
+                $"Dropping a folder opens it (drop zone shown: {shown}, folder now {Path.GetFileName(vm.Folder)})");
         }
         catch (Exception ex)
         {
-            Console.WriteLine("BAD File menu: " + ex.GetType().Name + ": " + ex.Message);
-            return 1;
+            Report(false, "File menu / recent / drop: " + ex.GetType().Name + ": " + ex.Message);
         }
+        return bad;
     }
 
     private static void Click(Window window, Control c)
@@ -108,5 +126,11 @@ internal static class DragCheck
     {
         while (!t.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
         t.GetAwaiter().GetResult();
+    }
+
+    private static T Wait<T>(Task<T> t)
+    {
+        while (!t.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        return t.GetAwaiter().GetResult();
     }
 }
