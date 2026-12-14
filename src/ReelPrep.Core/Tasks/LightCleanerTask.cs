@@ -92,7 +92,13 @@ public sealed partial class LightCleanerTask : IMediaTask
         TrackAction Choose(Track t, TrackAction recommended) =>
             overrides != null && overrides.TryGetValue(t.Id, out var a) && a is TrackAction.Keep or TrackAction.Drop ? a : recommended;
 
-        var keptAudioIds = audio.Where(t => Choose(t, keepAudio.Contains(t.Id) ? TrackAction.Keep : TrackAction.Drop) == TrackAction.Keep).Select(t => t.Id).ToList();
+        // A file never loses all its sound: its only audio track can't be removed, and removing every track by hand is ignored.
+        bool onlyAudio = audio.Count == 1;
+        bool audioOverridesIgnored = audio.Count > 0 && audio.All(t => Choose(t, keepAudio.Contains(t.Id) ? TrackAction.Keep : TrackAction.Drop) == TrackAction.Drop);
+        TrackAction ChooseAudio(Track t, TrackAction recommended) =>
+            onlyAudio ? TrackAction.Keep : audioOverridesIgnored ? recommended : Choose(t, recommended);
+
+        var keptAudioIds = audio.Where(t => ChooseAudio(t, keepAudio.Contains(t.Id) ? TrackAction.Keep : TrackAction.Drop) == TrackAction.Keep).Select(t => t.Id).ToList();
         // Kept audio in more than one language is named by language ("English", "Hindi"), so the player's list says
         // which is which; otherwise "Audio", or "Audio 1", "Audio 2".
         var keptLabels = keptAudioIds.Select(id => matches[id]).Select(m => m.Known ? m.Label : "Audio").ToList();
@@ -110,9 +116,11 @@ public sealed partial class LightCleanerTask : IMediaTask
                 {
                     var m = matches[t.Id];
                     var rec = keepAudio.Contains(t.Id) ? TrackAction.Keep : TrackAction.Drop;
-                    var act = Choose(t, rec);
+                    var act = ChooseAudio(t, rec);
+                    TrackAction[] audioChoices = onlyAudio ? [TrackAction.Keep] : [TrackAction.Keep, TrackAction.Drop];
                     var why = rec == TrackAction.Keep
-                        ? preferred.Count == 0 ? $"No {audioLabel} audio in this file, so all audio is kept" :
+                        ? onlyAudio && preferred.Count == 0 ? $"The only audio in this file ({(m.Known ? m.Label : "language unknown")}), so it's always kept"
+                        : preferred.Count == 0 ? $"No {audioLabel} audio in this file, so all audio is kept" :
                           audioLangs.Contains(m.Code) ? $"{m.Label} ({m.Why})" : $"Original-language audio, kept by your option ({m.Why})"
                         : $"{(m.Known ? m.Label : "Unknown language")} ({m.Why}); only {audioLabel} audio is kept";
                     if (act == TrackAction.Keep)
@@ -127,9 +135,9 @@ public sealed partial class LightCleanerTask : IMediaTask
                         }
                         else name = keptAudioIds.Count > 1 ? $"Audio {audioNo}" : "Audio";
                         // The audio language is kept as it is (as the script did).
-                        changes.Add(Relabel(t, act, rec, [TrackAction.Keep, TrackAction.Drop], why, name, null, m));
+                        changes.Add(Relabel(t, act, rec, audioChoices, why, name, null, m));
                     }
-                    else changes.Add(new TrackChange { Track = t, Action = act, Recommended = rec, Choices = [TrackAction.Keep, TrackAction.Drop], Why = why, Language = m });
+                    else changes.Add(new TrackChange { Track = t, Action = act, Recommended = rec, Choices = audioChoices, Why = why, Language = m });
                     break;
                 }
                 case TrackType.Subtitle:

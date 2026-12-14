@@ -48,6 +48,35 @@ public class AudioKeepRuleTests
         Assert.Equal(kept.Split(','), Kept(File(inFile.Split(',')), chosen.Split(',')));
     }
 
+    [Theory]
+    [InlineData("jpn")] [InlineData("hin")] [InlineData("fre")] [InlineData("spa")] [InlineData("kor")] [InlineData("tam")]
+    [InlineData("ger")] [InlineData("und")] [InlineData("eng")]
+    public void A_single_audio_track_is_never_removed(string language)
+    {
+        foreach (var chosen in new[] { new[] { "eng" }, new[] { "eng", "hin" }, new[] { "tel" } })
+        {
+            var info = File(language);
+            Assert.Equal([language], Kept(info, chosen));
+            // Not even by hand: Remove isn't offered, and a Remove sent anyway is ignored.
+            var plan = new LightCleanerTask().Plan(info, new CleanerOptions { AudioLanguages = [.. chosen] }, new Dictionary<int, TrackAction> { [1] = TrackAction.Drop });
+            var audio = plan.Tracks.SingleOrDefault(c => c.Track.Type == TrackType.Audio);
+            if (audio != null)
+            {
+                Assert.Equal(TrackAction.Keep, audio.Action);
+                Assert.DoesNotContain(TrackAction.Drop, audio.Choices);
+            }
+        }
+    }
+
+    [Fact]
+    public void Removing_every_audio_track_by_hand_is_ignored()
+    {
+        var plan = new LightCleanerTask().Plan(File("jpn", "eng"), new CleanerOptions(),
+            new Dictionary<int, TrackAction> { [1] = TrackAction.Drop, [2] = TrackAction.Drop });
+        var kept = plan.Tracks.Where(c => c.Track.Type == TrackType.Audio && c.Action != TrackAction.Drop).Select(c => c.Track.Language);
+        Assert.Equal(["eng"], kept);
+    }
+
     [Fact]
     public void A_file_without_the_chosen_language_says_why_it_keeps_its_audio()
     {
@@ -56,7 +85,9 @@ public class AudioKeepRuleTests
         if (audio != null)
         {
             Assert.Equal(TrackAction.Keep, audio.Action);
-            Assert.Contains("No English audio in this file, so all audio is kept", audio.Why);
+            Assert.Contains("The only audio in this file (Japanese), so it's always kept", audio.Why);
         }
+        var two = new LightCleanerTask().Plan(File("jpn", "fre"), new CleanerOptions());
+        Assert.All(two.Tracks.Where(c => c.Track.Type == TrackType.Audio), c => Assert.Contains("No English audio in this file, so all audio is kept", c.Why));
     }
 }
