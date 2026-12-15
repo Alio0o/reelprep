@@ -170,7 +170,7 @@ public sealed partial class LightCleanerTask : IMediaTask
                     {
                         var label = m.Known ? m.Label : "";
                         var name = (label.Length > 0 ? label + " Subtitles" : "Subtitles") + SubtitleKind(t);
-                        changes.Add(Relabel(t, act, rec, [TrackAction.Keep, TrackAction.Drop], why, name, m.Known ? m.Code : null, m));
+                        changes.Add(Relabel(t, act, rec, [TrackAction.Keep, TrackAction.Drop], why, name, m.Known && m.Writable ? m.Code : null, m));
                     }
                     else changes.Add(new TrackChange { Track = t, Action = act, Recommended = rec, Choices = [TrackAction.Keep, TrackAction.Drop], Why = why, Language = m });
                     break;

@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ReelPrep.Tests" />
+    <EmbeddedResource Include="Media\languages.txt" LogicalName="languages.txt" />
   </ItemGroup>
 </Project>

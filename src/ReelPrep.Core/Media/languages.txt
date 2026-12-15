@@ -1,0 +1,483 @@
+# ISO 639 languages that have a three-letter Matroska code: code|other three-letter code|two-letter code|name
+abk|abk|ab|Abkhazian
+ace|ace||Achinese
+ach|ach||Acoli
+ada|ada||Adangme
+ady|ady||Adyghe
+aar|aar|aa|Afar
+afh|afh||Afrihili
+afr|afr|af|Afrikaans
+afa|afa||Afro-Asiatic languages
+ain|ain||Ainu
+aka|aka|ak|Akan
+akk|akk||Akkadian
+alb|alb|sq|Albanian
+ale|ale||Aleut
+alg|alg||Algonquian languages
+tut|tut||Altaic languages
+amh|amh|am|Amharic
+anp|anp||Angika
+apa|apa||Apache languages
+ara|ara|ar|Arabic
+arg|arg|an|Aragonese
+arp|arp||Arapaho
+arw|arw||Arawak
+arm|arm|hy|Armenian
+art|art||Artificial languages
+asm|asm|as|Assamese
+ast|ast||Asturian
+ath|ath||Athapascan languages
+aus|aus||Australian languages
+map|map||Austronesian languages
+ava|ava|av|Avaric
+ave|ave|ae|Avestan
+awa|awa||Awadhi
+aym|aym|ay|Aymara
+aze|aze|az|Azerbaijani
+ban|ban||Balinese
+bat|bat||Baltic languages
+bal|bal||Baluchi
+bam|bam|bm|Bambara
+bai|bai||Bamileke languages
+bad|bad||Banda languages
+bnt|bnt||Bantu languages
+bas|bas||Basa
+bak|bak|ba|Bashkir
+baq|baq|eu|Basque
+btk|btk||Batak languages
+bej|bej||Beja
+bel|bel|be|Belarusian
+bem|bem||Bemba
+ben|ben|bn|Bengali
+ber|ber||Berber languages
+bho|bho||Bhojpuri
+bih|bih||Bihari languages
+bik|bik||Bikol
+byn|byn||Bilin
+bin|bin||Bini
+bis|bis|bi|Bislama
+zbl|zbl||Blissymbols
+bos|bos|bs|Bosnian
+bra|bra||Braj
+bre|bre|br|Breton
+bug|bug||Buginese
+bul|bul|bg|Bulgarian
+bua|bua||Buriat
+bur|bur|my|Burmese
+cad|cad||Caddo
+cat|cat|ca|Catalan
+cau|cau||Caucasian languages
+ceb|ceb||Cebuano
+cel|cel||Celtic languages
+cai|cai||Central American Indian languages
+chg|chg||Chagatai
+cmc|cmc||Chamic languages
+cha|cha|ch|Chamorro
+che|che|ce|Chechen
+chr|chr||Cherokee
+chy|chy||Cheyenne
+chb|chb||Chibcha
+chi|chi|zh|Chinese
+chn|chn||Chinook jargon
+chp|chp||Chipewyan
+cho|cho||Choctaw
+chu|chu|cu|Church Slavic
+chk|chk||Chuukese
+chv|chv|cv|Chuvash
+nwc|nwc||Classical Newari
+syc|syc||Classical Syriac
+cop|cop||Coptic
+cor|cor|kw|Cornish
+cos|cos|co|Corsican
+cre|cre|cr|Cree
+mus|mus||Creek
+crp|crp||Creoles and pidgins
+cpe|cpe||Creoles and pidgins, English based
+cpf|cpf||Creoles and pidgins, French-based
+cpp|cpp||Creoles and pidgins, Portuguese-based
+crh|crh||Crimean Tatar
+hrv|hrv|hr|Croatian
+cus|cus||Cushitic languages
+cze|cze|cs|Czech
+dak|dak||Dakota
+dan|dan|da|Danish
+dar|dar||Dargwa
+del|del||Delaware
+div|div|dv|Dhivehi
+din|din||Dinka
+doi|doi||Dogri
+dra|dra||Dravidian languages
+dua|dua||Duala
+dut|dut|nl|Dutch
+dyu|dyu||Dyula
+dzo|dzo|dz|Dzongkha
+frs|frs||Eastern Frisian
+efi|efi||Efik
+egy|egy||Egyptian
+eka|eka||Ekajuk
+elx|elx||Elamite
+eng|eng|en|English
+myv|myv||Erzya
+epo|epo|eo|Esperanto
+est|est|et|Estonian
+ewe|ewe|ee|Ewe
+ewo|ewo||Ewondo
+fan|fan||Fang
+fat|fat||Fanti
+fao|fao|fo|Faroese
+fij|fij|fj|Fijian
+fil|fil||Filipino
+fin|fin|fi|Finnish
+fiu|fiu||Finno-Ugrian languages
+fon|fon||Fon
+fre|fre|fr|French
+fur|fur||Friulian
+ful|ful|ff|Fulah
+gaa|gaa||Ga
+car|car||Galibi Carib
+glg|glg|gl|Galician
+lug|lug|lg|Ganda
+gay|gay||Gayo
+gba|gba||Gbaya
+gez|gez||Geez
+geo|geo|ka|Georgian
+ger|ger|de|German
+gem|gem||Germanic languages
+gil|gil||Gilbertese
+gon|gon||Gondi
+gor|gor||Gorontalo
+got|got||Gothic
+grb|grb||Grebo
+grc|grc||Greek
+gre|gre|el|Greek
+grn|grn|gn|Guarani
+guj|guj|gu|Gujarati
+gwi|gwi||Gwichʼin
+hai|hai||Haida
+hat|hat|ht|Haitian
+hau|hau|ha|Hausa
+haw|haw||Hawaiian
+heb|heb|he|Hebrew
+her|her|hz|Herero
+hil|hil||Hiligaynon
+him|him||Himachali languages
+hin|hin|hi|Hindi
+hmo|hmo|ho|Hiri Motu
+hit|hit||Hittite
+hmn|hmn||Hmong
+hun|hun|hu|Hungarian
+hup|hup||Hupa
+iba|iba||Iban
+ice|ice|is|Icelandic
+ido|ido|io|Ido
+ibo|ibo|ig|Igbo
+ijo|ijo||Ijo languages
+ilo|ilo||Iloko
+smn|smn||Inari Sami
+inc|inc||Indic languages
+ine|ine||Indo-European languages
+ind|ind|id|Indonesian
+inh|inh||Ingush
+ina|ina|ia|Interlingua
+ile|ile|ie|Interlingue
+iku|iku|iu|Inuktitut
+ipk|ipk|ik|Inupiaq
+ira|ira||Iranian languages
+gle|gle|ga|Irish
+iro|iro||Iroquoian languages
+ita|ita|it|Italian
+jpn|jpn|ja|Japanese
+jav|jav|jv|Javanese
+jrb|jrb||Judeo-Arabic
+jpr|jpr||Judeo-Persian
+kbd|kbd||Kabardian
+kab|kab||Kabyle
+kac|kac||Kachin
+kal|kal|kl|Kalaallisut
+xal|xal||Kalmyk
+kam|kam||Kamba
+kan|kan|kn|Kannada
+kau|kau|kr|Kanuri
+kaa|kaa||Kara-Kalpak
+krc|krc||Karachay-Balkar
+krl|krl||Karelian
+kar|kar||Karen languages
+kas|kas|ks|Kashmiri
+csb|csb||Kashubian
+kaw|kaw||Kawi
+kaz|kaz|kk|Kazakh
+kha|kha||Khasi
+khm|khm|km|Khmer
+khi|khi||Khoisan languages
+kho|kho||Khotanese
+kik|kik|ki|Kikuyu
+kmb|kmb||Kimbundu
+kin|kin|rw|Kinyarwanda
+kir|kir|ky|Kirghiz
+tlh|tlh||Klingon
+kom|kom|kv|Komi
+kon|kon|kg|Kongo
+kok|kok||Konkani
+kor|kor|ko|Korean
+kos|kos||Kosraean
+kpe|kpe||Kpelle
+kro|kro||Kru languages
+kua|kua|kj|Kuanyama
+kum|kum||Kumyk
+kur|kur|ku|Kurdish
+kru|kru||Kurukh
+kut|kut||Kutenai
+lad|lad||Ladino
+lah|lah||Lahnda
+lam|lam||Lamba
+day|day||Land Dayak languages
+lao|lao|lo|Lao
+lat|lat|la|Latin
+lav|lav|lv|Latvian
+lez|lez||Lezghian
+lim|lim|li|Limburgan
+lin|lin|ln|Lingala
+lit|lit|lt|Lithuanian
+jbo|jbo||Lojban
+nds|nds||Low German
+dsb|dsb||Lower Sorbian
+loz|loz||Lozi
+lub|lub|lu|Luba-Katanga
+lua|lua||Luba-Lulua
+lui|lui||Luiseno
+smj|smj||Lule Sami
+lun|lun||Lunda
+luo|luo||Luo
+lus|lus||Lushai
+ltz|ltz|lb|Luxembourgish
+rup|rup||Macedo-Romanian
+mac|mac|mk|Macedonian
+mad|mad||Madurese
+mag|mag||Magahi
+mai|mai||Maithili
+mak|mak||Makasar
+mlg|mlg|mg|Malagasy
+may|may|ms|Malay
+mal|mal|ml|Malayalam
+mlt|mlt|mt|Maltese
+mnc|mnc||Manchu
+mdr|mdr||Mandar
+man|man||Mandingo
+mni|mni||Manipuri
+mno|mno||Manobo languages
+glv|glv|gv|Manx
+mao|mao|mi|Maori
+arn|arn||Mapudungun
+mar|mar|mr|Marathi
+chm|chm||Mari
+mah|mah|mh|Marshallese
+mwr|mwr||Marwari
+mas|mas||Masai
+myn|myn||Mayan languages
+men|men||Mende
+mic|mic||Mi'kmaq
+dum|dum||Middle Dutch
+enm|enm||Middle English
+frm|frm||Middle French
+gmh|gmh||Middle High German
+mga|mga||Middle Irish
+min|min||Minangkabau
+mwl|mwl||Mirandese
+moh|moh||Mohawk
+mdf|mdf||Moksha
+mkh|mkh||Mon-Khmer languages
+lol|lol||Mongo
+mon|mon|mn|Mongolian
+cnr|cnr||Montenegrin
+mos|mos||Mossi
+mun|mun||Munda languages
+nqo|nqo||N'Ko
+nah|nah||Nahuatl languages
+nau|nau|na|Nauru
+nav|nav|nv|Navajo
+ndo|ndo|ng|Ndonga
+nap|nap||Neapolitan
+new|new||Nepal Bhasa
+nep|nep|ne|Nepali
+nia|nia||Nias
+nic|nic||Niger-Kordofanian languages
+ssa|ssa||Nilo-Saharan languages
+niu|niu||Niuean
+nog|nog||Nogai
+nai|nai||North American Indian languages
+nde|nde|nd|North Ndebele
+frr|frr||Northern Frisian
+sme|sme|se|Northern Sami
+nob|nob|nb|Norwegian Bokmål
+nno|nno|nn|Norwegian Nynorsk
+nor|nor|no|Norwegian
+nub|nub||Nubian languages
+nym|nym||Nyamwezi
+nya|nya|ny|Nyanja
+nyn|nyn||Nyankole
+nyo|nyo||Nyoro
+nzi|nzi||Nzima
+oci|oci|oc|Occitan
+arc|arc||Official Aramaic
+oji|oji|oj|Ojibwa
+ang|ang||Old English
+fro|fro||Old French
+goh|goh||Old High German
+sga|sga||Old Irish
+non|non||Old Norse
+peo|peo||Old Persian
+pro|pro||Old Provençal
+ori|ori|or|Oriya
+orm|orm|om|Oromo
+osa|osa||Osage
+oss|oss|os|Ossetian
+oto|oto||Otomian languages
+ota|ota||Ottoman Turkish
+pal|pal||Pahlavi
+pau|pau||Palauan
+pli|pli|pi|Pali
+pam|pam||Pampanga
+pag|pag||Pangasinan
+pan|pan|pa|Panjabi
+pap|pap||Papiamento
+paa|paa||Papuan languages
+nso|nso||Pedi
+per|per|fa|Persian
+phi|phi||Philippine languages
+phn|phn||Phoenician
+pon|pon||Pohnpeian
+pol|pol|pl|Polish
+por|por|pt|Portuguese
+pra|pra||Prakrit languages
+pus|pus|ps|Pushto
+que|que|qu|Quechua
+raj|raj||Rajasthani
+rap|rap||Rapanui
+rar|rar||Rarotongan
+roa|roa||Romance languages
+rum|rum|ro|Romanian
+roh|roh|rm|Romansh
+rom|rom||Romany
+run|run|rn|Rundi
+rus|rus|ru|Russian
+sal|sal||Salishan languages
+sam|sam||Samaritan Aramaic
+smi|smi||Sami languages
+smo|smo|sm|Samoan
+sad|sad||Sandawe
+sag|sag|sg|Sango
+san|san|sa|Sanskrit
+sat|sat||Santali
+srd|srd|sc|Sardinian
+sas|sas||Sasak
+sco|sco||Scots
+gla|gla|gd|Scottish Gaelic
+sel|sel||Selkup
+sem|sem||Semitic languages
+srp|srp|sr|Serbian
+srr|srr||Serer
+shn|shn||Shan
+sna|sna|sn|Shona
+iii|iii|ii|Sichuan Yi
+scn|scn||Sicilian
+sid|sid||Sidamo
+sgn|sgn||Sign Languages
+bla|bla||Siksika
+snd|snd|sd|Sindhi
+sin|sin|si|Sinhala
+sit|sit||Sino-Tibetan languages
+sio|sio||Siouan languages
+sms|sms||Skolt Sami
+den|den||Slave
+sla|sla||Slavic languages
+slo|slo|sk|Slovak
+slv|slv|sl|Slovenian
+sog|sog||Sogdian
+som|som|so|Somali
+son|son||Songhai languages
+snk|snk||Soninke
+wen|wen||Sorbian languages
+sai|sai||South American Indian languages
+nbl|nbl|nr|South Ndebele
+alt|alt||Southern Altai
+sma|sma||Southern Sami
+sot|sot|st|Southern Sotho
+spa|spa|es|Spanish
+srn|srn||Sranan Tongo
+zgh|zgh||Standard Moroccan Tamazight
+suk|suk||Sukuma
+sux|sux||Sumerian
+sun|sun|su|Sundanese
+sus|sus||Susu
+swa|swa|sw|Swahili
+ssw|ssw|ss|Swati
+swe|swe|sv|Swedish
+gsw|gsw||Swiss German
+syr|syr||Syriac
+tgl|tgl|tl|Tagalog
+tah|tah|ty|Tahitian
+tai|tai||Tai languages
+tgk|tgk|tg|Tajik
+tmh|tmh||Tamashek
+tam|tam|ta|Tamil
+tat|tat|tt|Tatar
+tel|tel|te|Telugu
+ter|ter||Tereno
+tet|tet||Tetum
+tha|tha|th|Thai
+tib|tib|bo|Tibetan
+tig|tig||Tigre
+tir|tir|ti|Tigrinya
+tem|tem||Timne
+tiv|tiv||Tiv
+dgr|dgr||Tlicho
+tli|tli||Tlingit
+tpi|tpi||Tok Pisin
+tkl|tkl||Tokelau
+tog|tog||Tonga
+ton|ton|to|Tonga
+tsi|tsi||Tsimshian
+tso|tso|ts|Tsonga
+tsn|tsn|tn|Tswana
+tum|tum||Tumbuka
+tup|tup||Tupi languages
+tur|tur|tr|Turkish
+tuk|tuk|tk|Turkmen
+tvl|tvl||Tuvalu
+tyv|tyv||Tuvinian
+twi|twi|tw|Twi
+udm|udm||Udmurt
+uga|uga||Ugaritic
+uig|uig|ug|Uighur
+ukr|ukr|uk|Ukrainian
+umb|umb||Umbundu
+hsb|hsb||Upper Sorbian
+urd|urd|ur|Urdu
+uzb|uzb|uz|Uzbek
+vai|vai||Vai
+ven|ven|ve|Venda
+vie|vie|vi|Vietnamese
+vol|vol|vo|Volapük
+vot|vot||Votic
+wak|wak||Wakashan languages
+wln|wln|wa|Walloon
+war|war||Waray
+was|was||Washo
+wel|wel|cy|Welsh
+fry|fry|fy|Western Frisian
+wal|wal||Wolaytta
+wol|wol|wo|Wolof
+xho|xho|xh|Xhosa
+sah|sah||Yakut
+yao|yao||Yao
+yap|yap||Yapese
+yid|yid|yi|Yiddish
+yor|yor|yo|Yoruba
+ypk|ypk||Yupik languages
+znd|znd||Zande languages
+zap|zap||Zapotec
+zza|zza||Zaza
+zen|zen||Zenaga
+zha|zha|za|Zhuang
+zul|zul|zu|Zulu
+zun|zun||Zuni

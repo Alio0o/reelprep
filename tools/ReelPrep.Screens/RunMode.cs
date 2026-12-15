@@ -5,7 +5,7 @@ using ReelPrep.Core.Tools;
 namespace ReelPrep.Screens;
 
 /// <summary>
-/// --run cleaner|audio|chain &lt;folder&gt; [--delete] [--readthrough] [--only text] [--stop-after seconds] [--no-wait]
+/// --run cleaner|audio|chain &lt;folder&gt; [--delete] [--readthrough] [--only text] [--stop-after seconds] [--no-wait] [--keep-subs]
 /// Analyze, then run the task on every file that needs it with the app's runner and report. Afterwards it waits for
 /// the network share's cached dates to expire and checks every done file still has its old modified date.
 /// </summary>
@@ -19,8 +19,8 @@ internal static class RunMode
         var chain = new TaskChain(which switch
         {
             "audio" => [new ChainStep(new AudioConverterTask(), new AudioOptions())],
-            "chain" => [new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions())],
-            _ => [new ChainStep(new LightCleanerTask(), new CleanerOptions())],
+            "chain" => [new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs") })],
+            _ => [new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs") })],
         });
         var settings = new RunSettings
         {

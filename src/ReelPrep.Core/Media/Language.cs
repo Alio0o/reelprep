@@ -6,6 +6,9 @@ namespace ReelPrep.Core.Media;
 public sealed record LanguageMatch(string Code, string Label, string Why)
 {
     public bool Known => Code != "und";
+
+    /// <summary>The code can be written to a track. False for a tag ReelPrep doesn't recognise: that one is left as it is.</summary>
+    public bool Writable { get; init; } = true;
 }
 
 /// <summary>
@@ -49,10 +52,48 @@ public static partial class Language
         ("per", "Persian", ["per", "fas", "fa"], ["persian", "farsi", "per", "fas"]),
         ("tam", "Tamil", ["tam", "ta"], ["tamil", "tam"]),
         ("tel", "Telugu", ["tel", "te"], ["telugu", "tel"]),
+        // Below, only whole names count as words: "may", "mal", "fil" or "est" in a track name is rarely a language.
+        ("mal", "Malayalam", ["mal", "ml"], ["malayalam"]),
+        ("kan", "Kannada", ["kan", "kn"], ["kannada"]),
+        ("mar", "Marathi", ["mar", "mr"], ["marathi"]),
+        ("guj", "Gujarati", ["guj", "gu"], ["gujarati"]),
+        ("pan", "Punjabi", ["pan", "pa"], ["punjabi", "panjabi"]),
+        ("may", "Malay", ["may", "msa", "ms"], ["malay", "melayu"]),
+        ("fil", "Filipino", ["fil"], ["filipino"]),
+        ("rum", "Romanian", ["rum", "ron", "ro"], ["romanian"]),
+        ("bul", "Bulgarian", ["bul", "bg"], ["bulgarian"]),
+        ("hrv", "Croatian", ["hrv", "hr"], ["croatian"]),
+        ("srp", "Serbian", ["srp", "sr"], ["serbian"]),
+        ("slo", "Slovak", ["slo", "slk", "sk"], ["slovak"]),
+        ("slv", "Slovenian", ["slv", "sl"], ["slovenian"]),
+        ("cat", "Catalan", ["cat", "ca"], ["catalan"]),
+        ("ice", "Icelandic", ["ice", "isl", "is"], ["icelandic"]),
+        ("est", "Estonian", ["est", "et"], ["estonian"]),
+        ("lav", "Latvian", ["lav", "lv"], ["latvian"]),
+        ("lit", "Lithuanian", ["lit", "lt"], ["lithuanian"]),
     ];
+
+    /// <summary>Every other language with a Matroska code, by any of its codes ("eu", "eus", "baq"). So "ms" is never
+    /// written as it is and read back as "may".</summary>
+    private static readonly Dictionary<string, (string Code, string Label)> Others = LoadOthers();
+
+    private static Dictionary<string, (string, string)> LoadOthers()
+    {
+        using var stream = typeof(Language).Assembly.GetManifestResourceStream("languages.txt")!;
+        using var reader = new StreamReader(stream);
+        var all = new Dictionary<string, (string, string)>();
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.StartsWith('#') || line.Split('|') is not [var code, var code3, var code2, var name]) continue;
+            foreach (var c in new[] { code, code3, code2 })
+                if (c.Length > 0) all.TryAdd(c, (code, name));
+        }
+        return all;
+    }
 
     public static LanguageMatch Identify(Track t)
     {
+        LanguageMatch? unlisted = null;
         foreach (var tag in new[] { t.LanguageIetf, t.Language })
         {
             if (string.IsNullOrWhiteSpace(tag)) continue;
@@ -60,8 +101,11 @@ public static partial class Language
             if (primary is "und" or "mul" or "zxx" or "mis" or "") continue;
             foreach (var k in Known)
                 if (k.Codes.Contains(primary)) return new LanguageMatch(k.Code, k.Label, $"language tag “{tag}”");
-            return new LanguageMatch(primary, primary, $"language tag “{tag}”");
+            if (Others.TryGetValue(primary, out var other)) return new LanguageMatch(other.Code, other.Label, $"language tag “{tag}”");
+            // Such as "cmn" (Mandarin): the track's other tag may say "chi".
+            unlisted ??= new LanguageMatch(primary, primary, $"language tag “{tag}”") { Writable = false };
         }
+        if (unlisted != null) return unlisted;
         if (!string.IsNullOrWhiteSpace(t.Name))
         {
             var words = Words().Matches(t.Name.ToLowerInvariant()).Select(m => m.Value).ToHashSet();
@@ -84,7 +128,8 @@ public static partial class Language
         return l.Count <= 1 ? l.FirstOrDefault() ?? "" : string.Join(", ", l.Take(l.Count - 1)) + " or " + l[^1];
     }
 
-    public static string Label(string code) => Known.FirstOrDefault(k => k.Code == code || k.Codes.Contains(code)).Label ?? code;
+    public static string Label(string code) => Known.FirstOrDefault(k => k.Code == code || k.Codes.Contains(code)).Label
+        ?? (Others.TryGetValue(code, out var other) ? other.Label : code);
 
     [GeneratedRegex(@"\p{L}+")]
     private static partial Regex Words();
