@@ -17,7 +17,11 @@ public sealed class RunReport : IDisposable
 
     public RunReport(string taskName, string root, string settings, DateTime start)
     {
-        Dir = Path.Join(Paths.DataDir, "runs", $"{start:yyyy-MM-dd HHmmss} {taskName}");
+        // Two runs started in the same second (a quick run after one with nothing to do) get folders of their own,
+        // rather than the second overwriting the first's report or failing on its open files.
+        var name = $"{start:yyyy-MM-dd HHmmss} {taskName}";
+        Dir = Path.Join(Paths.DataDir, "runs", name);
+        for (int n = 2; Directory.Exists(Dir); n++) Dir = Path.Join(Paths.DataDir, "runs", $"{name} ({n})");
         Directory.CreateDirectory(Dir);
         _csv = Open("summary.csv", bom: true);
         _commands = Open("commands.log");
