@@ -19,7 +19,7 @@ public sealed class AudioOptions
 
     public string ModeName => Mode switch
     {
-        AudioMode.SmartPlex => "Smart Plex (stereo → AAC 256k, surround → AC3 640k 5.1)",
+        AudioMode.SmartPlex => "Smart Plex (AAC, AC3, E-AC3 and MP3 kept; the rest: stereo → AAC 256k, surround → AC3 640k 5.1)",
         AudioMode.AacStereo => "Universal AAC stereo 256k",
         AudioMode.Ac3Surround => "AC3 surround 640k",
         AudioMode.CustomAac => $"Custom AAC {Math.Clamp(AacKbps, 32, 1536)}k{(ForceStereo ? " stereo" : "")}",
@@ -61,6 +61,12 @@ public sealed partial class AudioConverterTask : IMediaTask
         };
     }
 
+    /// <summary>Formats every Plex player plays directly (the Windows and Mac apps, TVs, browsers): in Smart Plex mode
+    /// these are kept whatever their channels or bitrate. Re-encoding them would lose a little quality and gain nothing.</summary>
+    public static readonly IReadOnlySet<string> PlexReady = new HashSet<string> { "aac", "ac3", "eac3", "mp3" };
+
+    public static bool PlaysInPlex(Track t, AudioOptions o) => o.Mode == AudioMode.SmartPlex && PlexReady.Contains(Codecs.Key(t.Codec));
+
     /// <summary>Already in the target codec with the target channels, and no bigger than the target bitrate.</summary>
     public static bool Compatible(Track t, (string Codec, int Kbps, int Channels) target) =>
         Codecs.Key(t.Codec) == target.Codec
@@ -81,10 +87,13 @@ public sealed partial class AudioConverterTask : IMediaTask
                 continue;
             }
             var target = Target(t, o);
-            bool compatible = o.SkipCompatible && Compatible(t, target);
+            bool playsInPlex = o.SkipCompatible && PlaysInPlex(t, o);
+            bool compatible = playsInPlex || o.SkipCompatible && Compatible(t, target);
             var rec = compatible ? TrackAction.Keep : TrackAction.Convert;
             var act = overrides != null && overrides.TryGetValue(t.Id, out var a) && a is TrackAction.Keep or TrackAction.Convert ? a : rec;
-            var why = compatible
+            var why = playsInPlex
+                ? $"{Codecs.Friendly(t.Codec)} {t.ChannelsText} plays directly in Plex: copied as it is"
+                : compatible
                 ? $"Already {target.Codec.ToUpperInvariant()} {TrackChange.ChannelsName(target.Channels)}{(t.BitRate > 0 ? $" at {t.BitRate / 1000} kb/s" : "")}: copied, not encoded again"
                 : $"{Codecs.Friendly(t.Codec)} {t.ChannelsText} → {target.Codec.ToUpperInvariant()} {target.Kbps}k {TrackChange.ChannelsName(target.Channels)}"
                   + (target.Channels < t.Channels ? " (downmixed)" : "");

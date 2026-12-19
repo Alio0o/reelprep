@@ -30,8 +30,9 @@ and only then put in its place. When a file only needs new labels, it isn't copi
     the file isn't MKV yet.
   - Files that are already clean are left alone.
 - **Audio converter** (MKV, MP4, M4V)
-  - **Smart Plex** (default): stereo → AAC 256k, surround → AC3 640k (7.1 is mixed to 5.1). Or all AAC stereo, all
-    AC3, or your own bitrate.
+  - **Smart Plex** (default): AAC, AC3, E-AC3 and MP3 are kept as they are, at any channels or bitrate: every Plex
+    player plays them directly. Everything else (Opus, Vorbis, DTS, TrueHD, FLAC, PCM…) is converted: stereo → AAC
+    256k, surround → AC3 640k (7.1 is mixed to 5.1). Or all AAC stereo, all AC3, or your own bitrate.
   - Tracks that are already right are copied, not encoded again; files with nothing to convert are skipped.
   - Video, subtitles, chapters and fonts are copied untouched. Stale titles like "DTS 5.1" on a converted track are
     cleared ("Commentary" is kept).

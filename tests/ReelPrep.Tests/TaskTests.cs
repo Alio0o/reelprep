@@ -174,7 +174,7 @@ public sealed class TaskTests(MediaFixture media)
         Assert.Null(a[2].NewName);        // "Commentary" stays
 
         var traps = Plan(r, "Name Traps (2015).mkv");
-        Assert.Equal([TrackAction.Convert, TrackAction.Keep], traps.Tracks.Where(t => t.Track.Type == TrackType.Audio).Select(t => t.Action)); // AC3 stereo → AAC
+        Assert.Equal([TrackAction.Keep, TrackAction.Keep], traps.Tracks.Where(t => t.Track.Type == TrackType.Audio).Select(t => t.Action)); // AC3 stereo plays in Plex: kept
 
         var runner = new Runner(_audio, options, media.Tools, root, new RunSettings { ReadThrough = ReadThroughMode.Always }, null);
         foreach (var plan in r.Plans.Where(p => p.ChangesSomething))

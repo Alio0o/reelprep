@@ -219,7 +219,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public IReadOnlyList<string> AudioModes { get; } =
     [
-        "Smart Plex: stereo → AAC 256k, surround → AC3 640k (7.1 → 5.1)",
+        "Smart Plex: keeps AAC, AC3, E-AC3, MP3; converts Opus, DTS, TrueHD, FLAC… (stereo → AAC 256k, surround → AC3 640k)",
         "Universal AAC stereo 256k (surround is mixed down)",
         "AC3 surround 640k (keeps up to 5.1)",
         "Custom AAC",
