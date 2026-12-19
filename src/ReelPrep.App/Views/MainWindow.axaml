@@ -300,7 +300,13 @@
                         <StackPanel Spacing="6" IsVisible="{Binding IsPlexCheck}">
                             <TextBlock Classes="label" Text="PLEX DIRECT PLAY" />
                             <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                                       Text="Checks each file as it will be after the steps below: video, audio, container and subtitles. Files Plex would still transcode are listed under “Won't direct play”, with the reason. Video is never converted." />
+                                       Text="Checks each file as it will be after the steps below: video, audio, container and subtitles. Video Plex can’t play (XviD/DivX, MPEG-2, VC-1, WMV, 10-bit H.264, AV1) is re-encoded with the NVIDIA encoder at about the original’s bitrate, so files keep their size and quality. Anything Plex would still transcode is listed under “Won’t direct play”, with the reason." />
+                            <WrapPanel Orientation="Horizontal">
+                                <CheckBox Content="Convert video Plex can’t play" IsChecked="{Binding ConvertVideo}" Margin="0,0,14,0"
+                                          ToolTip.Tip="Re-encodes with NVIDIA NVENC (the CPU when there is no NVIDIA card), at about the original video’s bitrate. Audio and subtitles are copied; the original goes to the recycle bin as usual." />
+                                <TextBlock Text="As" VerticalAlignment="Center" Margin="0,0,8,0" IsVisible="{Binding ConvertVideo}" />
+                                <ComboBox ItemsSource="{Binding VideoFormats}" SelectedIndex="{Binding VideoFormatIndex}" MinWidth="300" IsVisible="{Binding ConvertVideo}" />
+                            </WrapPanel>
                             <WrapPanel Orientation="Horizontal">
                                 <CheckBox Content="Flag picture subtitles (PGS, VobSub)" IsChecked="{Binding FlagImageSubtitles}" Margin="0,0,18,0"
                                           ToolTip.Tip="Plex burns picture subtitles into the video (a transcode) whenever they are shown." />

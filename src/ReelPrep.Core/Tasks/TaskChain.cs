@@ -159,7 +159,7 @@ public sealed class TaskChain
         // The Plex check looks at the file as it will be once every step is done: audio the converter fixes, or
         // subtitles the cleaner removes, are no reason to flag it.
         var issues = new List<string>();
-        if (Steps[0].Task is PlexCheckTask && Steps[0].Options is PlexCheckOptions pco && sources[0] is { } src && stages[0].Action == FileAction.NoChange)
+        if (Steps[0].Task is PlexCheckTask && Steps[0].Options is PlexCheckOptions pco && sources[0] is { } src && stages[0].Action is FileAction.NoChange or FileAction.Rewrite)
         {
             var final = src;
             foreach (var s in stages) final = PlanEffects.Apply(final, s);
@@ -252,7 +252,18 @@ public static class PlanEffects
             if (changes.TryGetValue((t.Type, t.TypeIndex), out var c))
             {
                 if (c.Action == TrackAction.Drop) continue;
-                if (c.Action == TrackAction.Convert)
+                if (c.Action == TrackAction.Convert && t.Type == TrackType.Video)
+                {
+                    long rate = c.TargetKbps * 1000L;
+                    bool tenBit = c.TargetCodec == "hevc" && PlexRules.TenBit(t);
+                    n = n with
+                    {
+                        Codec = c.TargetCodec ?? t.Codec, CodecId = null, Profile = null, PixelFormat = tenBit ? "p010le" : "yuv420p",
+                        Width = t.Width / 2 * 2, Height = t.Height / 2 * 2,
+                        BitRate = rate, Bytes = rate > 0 && info.DurationSeconds > 0 ? (long)(rate / 8.0 * info.DurationSeconds) : 0,
+                    };
+                }
+                else if (c.Action == TrackAction.Convert)
                 {
                     int ch = c.TargetChannels > 0 ? c.TargetChannels : t.Channels;
                     long rate = c.TargetKbps * 1000L;

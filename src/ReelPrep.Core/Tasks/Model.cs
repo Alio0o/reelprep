@@ -47,6 +47,7 @@ public sealed class TrackChange
     public string ActionText => Action switch
     {
         TrackAction.Drop => "Remove",
+        TrackAction.Convert when Track.Type == TrackType.Video => $"Convert to {Codecs.Friendly(TargetCodec ?? "")} at {TargetKbps:N0} kb/s",
         TrackAction.Convert => $"Convert to {TargetCodec?.ToUpperInvariant()} {TargetKbps}k {ChannelsName(TargetChannels)}".TrimEnd(),
         _ when Relabels => "Keep, " + RelabelText,
         _ => "Keep",
@@ -132,7 +133,9 @@ public sealed class FilePlan
 /// <summary>One run of a tool, writing to <c>target</c>.</summary>
 /// <summary>One tool run. An optional step is skipped when its tool isn't installed.</summary>
 /// <summary>One tool run. <paramref name="Leftovers"/>: files it makes on the way, deleted once the file is written or fails.</summary>
-public sealed record ToolStep(ToolId Tool, IReadOnlyList<string> Args, ProgressKind Progress, bool Optional = false, IReadOnlyList<string>? Leftovers = null);
+/// <summary><paramref name="Fallback"/>: run instead when this one fails with an error containing one of <paramref name="FallbackOn"/> (no NVIDIA encoder: use the CPU's).</summary>
+public sealed record ToolStep(ToolId Tool, IReadOnlyList<string> Args, ProgressKind Progress, bool Optional = false, IReadOnlyList<string>? Leftovers = null,
+    ToolStep? Fallback = null, IReadOnlyList<string>? FallbackOn = null);
 
 public enum ProgressKind { None, Mkvmerge, Ffmpeg }
 

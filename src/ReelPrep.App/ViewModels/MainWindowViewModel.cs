@@ -342,6 +342,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
         set { PlexCheck.FlagImageSubtitles = value; OptionsChanged(); }
     }
 
+    public bool ConvertVideo
+    {
+        get => PlexCheck.ConvertVideo;
+        set { PlexCheck.ConvertVideo = value; OptionsChanged(); }
+    }
+
+    public IReadOnlyList<string> VideoFormats { get; } = ["H.264 (plays everywhere, browsers too)", "H.265 (smaller; some browsers transcode it)"];
+
+    public int VideoFormatIndex
+    {
+        get => (int)PlexCheck.VideoFormat;
+        set { PlexCheck.VideoFormat = (VideoFormat)Math.Clamp(value, 0, 1); OptionsChanged(); }
+    }
+
     public bool FlagStyledSubtitles
     {
         get => PlexCheck.FlagStyledSubtitles;

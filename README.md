@@ -22,7 +22,12 @@ and only then put in its place. When a file only needs new labels, it isn't copi
     **Won't direct play**, with the reason: old video (MPEG-2, VC-1, XviD/DivX, WMV), 10-bit H.264, AV1, video bigger
     than 4K, AVI and other containers, audio left unconverted, and picture subtitles (PGS, VobSub), which Plex burns
     into the video when shown. Styled ASS subtitles can be flagged too (off by default).
-  - It never converts video: flagged files are left for you to replace or convert.
+  - **Converts video Plex can't play** (on by default): XviD/DivX, MPEG-2, VC-1, WMV, 10-bit H.264, AV1 and other old
+    formats are re-encoded to H.264 (or H.265, a setting) with the NVIDIA encoder, NVENC, or the CPU's when there's
+    no NVIDIA card. The bitrate matches the original video's, so files keep about their size, and the picture its
+    quality (H.264 does more with the same bitrate than the old formats). Audio and subtitles are copied in the same
+    pass, interlaced video is deinterlaced, AVI and other old containers become MKV, and the result is checked before
+    it replaces the original.
 
   ![Plex Direct Play after Analyze: the files that would still transcode, and why](docs/images/7-plex-direct-play.png)
 

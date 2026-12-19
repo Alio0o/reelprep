@@ -169,6 +169,9 @@ public sealed partial class AudioConverterTask : IMediaTask
         foreach (var c in plan.Tracks.Where(c => c.Track.Type == TrackType.Audio && c.Action == TrackAction.Convert))
         {
             int i = c.Track.TypeIndex;
+            // Keeps the timestamps even where the source has damaged packets the decoder drops (old WMA, AVI MP3):
+            // without it the result can have repeated timestamps, which players stumble on.
+            a.AddRange([$"-filter:a:{i}", "aresample=async=1"]);
             a.AddRange([$"-c:a:{i}", c.TargetCodec!, $"-b:a:{i}", $"{c.TargetKbps}k"]);
             if (c.TargetChannels != (c.Track.Channels == 0 ? 2 : c.Track.Channels)) a.AddRange([$"-ac:a:{i}", c.TargetChannels.ToString()]);
             if (c.NewName != null) a.AddRange([$"-metadata:s:a:{i}", "title="]);

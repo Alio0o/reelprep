@@ -44,6 +44,8 @@ public sealed record Track
     public string? PixelFormat { get; init; }
     public int Width { get; init; }
     public int Height { get; init; }
+    /// <summary>Video only (ffprobe): "progressive", "tt", "bb"…; interlaced video is deinterlaced when it is converted.</summary>
+    public string? FieldOrder { get; init; }
     /// <summary>Names of the stream's tags (ffprobe), so stale ones can be cleared after converting.</summary>
     public IReadOnlyList<string> TagKeys { get; init; } = [];
 

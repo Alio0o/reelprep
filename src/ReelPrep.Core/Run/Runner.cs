@@ -179,6 +179,14 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
                 var r = await RunToolAsync(row, plan, rel, tool, "Writing", ct);
                 // MKVToolNix's exit code 1 means "done, with warnings".
                 bool ok = tool.Tool is ToolId.Mkvmerge or ToolId.Mkvpropedit ? r.ExitCode is 0 or 1 : r.ExitCode == 0;
+                if (!ok && tool.Fallback is { } fb && tool.FallbackOn is { } on && on.Any(e => r.Errors.Contains(e, StringComparison.OrdinalIgnoreCase)))
+                {
+                    // The NVIDIA encoder couldn't be used: the CPU's does the same job, slower.
+                    report?.Command(rel, "(The NVIDIA encoder couldn't be used; encoding with the CPU instead.)");
+                    DeleteQuietly(target);
+                    r = await RunToolAsync(row, plan, rel, fb, "Writing (CPU)", ct);
+                    ok = r.ExitCode == 0;
+                }
                 if (!ok) return (new FileResult(FileOutcome.Failed, ToolError(tool.Tool, r), row.Path, row.Size), null);
             }
         }
@@ -430,7 +438,7 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
 
     private static void Options(StringBuilder sb, object options)
     {
-        if (options is PlexCheckOptions p) sb.Append("Plex Direct Play check: video, audio").Append(p.FlagImageSubtitles ? ", image subtitles" : "").AppendLine(p.FlagStyledSubtitles ? ", styled subtitles" : "");
+        if (options is PlexCheckOptions p) sb.Append(p.ConvertVideo ? $"Plex Direct Play: video Plex can't play is converted to {VideoEncode.FormatName(p.VideoFormat)} (NVENC); check: video, audio" : "Plex Direct Play check: video, audio").Append(p.FlagImageSubtitles ? ", image subtitles" : "").AppendLine(p.FlagStyledSubtitles ? ", styled subtitles" : "");
         if (options is AudioOptions a) sb.Append("Mode: ").AppendLine(a.ModeName).Append("Copy tracks already in the target format: ").AppendLine(a.SkipCompatible ? "yes" : "no");
         if (options is CleanerOptions c) sb.Append("Keep audio in: ").AppendLine(Language.Labels(c.AudioLanguages)).Append("Keep subtitles in: ").AppendLine(Language.Labels(c.SubtitleLanguages)).Append("Keep original-language audio too: ").AppendLine(c.KeepOriginalAudio ? "yes" : "no")
             .Append("Cleaning: ").AppendLine(string.Join(", ", new[] { (c.RemoveOtherAudio, "remove other audio"), (c.RemoveOtherSubtitles, "remove other subtitles"), (c.TidyTrackNames, "track names"), (c.SetTitle, "title"), (c.RemoveTags, "tags") }.Select(x => x.Item2 + (x.Item1 ? "" : " (off)"))));
