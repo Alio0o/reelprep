@@ -226,6 +226,7 @@
                             <DataTemplate x:DataType="vm:TaskCard">
                                 <Grid ColumnDefinitions="Auto,*">
                                     <Panel Width="18" Margin="0,2,9,0" VerticalAlignment="Top">
+                                        <Path Classes="icon accent" Data="{StaticResource IconPlexCheck}" IsVisible="{Binding IsPlex}" />
                                         <Path Classes="icon accent" Data="{StaticResource IconBroom}" IsVisible="{Binding IsCleaner}" />
                                         <Path Classes="icon accent" Data="{StaticResource IconSpeaker}" IsVisible="{Binding IsAudio}" />
                                     </Panel>
@@ -295,6 +296,18 @@
                     <Grid ColumnDefinitions="*,24,Auto">
                         <!-- The picked task's options, then what it takes along, then their options -->
                         <StackPanel Spacing="12">
+                        <!-- Plex Direct Play -->
+                        <StackPanel Spacing="6" IsVisible="{Binding IsPlexCheck}">
+                            <TextBlock Classes="label" Text="PLEX DIRECT PLAY" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                                       Text="Checks each file as it will be after the steps below: video, audio, container and subtitles. Files Plex would still transcode are listed under “Won't direct play”, with the reason. Video is never converted." />
+                            <WrapPanel Orientation="Horizontal">
+                                <CheckBox Content="Flag picture subtitles (PGS, VobSub)" IsChecked="{Binding FlagImageSubtitles}" Margin="0,0,18,0"
+                                          ToolTip.Tip="Plex burns picture subtitles into the video (a transcode) whenever they are shown." />
+                                <CheckBox Content="Flag styled ASS subtitles" IsChecked="{Binding FlagStyledSubtitles}"
+                                          ToolTip.Tip="Some players (TVs, browsers) make Plex burn styled subtitles in. Off by default: most anime has them, and the Windows and Mac apps show them as they are." />
+                            </WrapPanel>
+                        </StackPanel>
                         <!-- Audio converter -->
                         <StackPanel Spacing="6" IsVisible="{Binding IsAudio}">
                             <TextBlock Classes="label" Text="AUDIO CONVERTER" />
@@ -492,6 +505,8 @@
                             <ToggleButton Classes="chip" IsChecked="{Binding IsNoChange}" Content="{Binding NoChangeCount, StringFormat='Already fine {0:N0}'}" />
                             <ToggleButton Classes="chip" IsChecked="{Binding IsSkipped}" Content="{Binding SkippedCount, StringFormat='Skipped {0:N0}'}" />
                             <ToggleButton Classes="chip" IsChecked="{Binding IsProblems}" Content="{Binding ProblemsCount, StringFormat='Problems {0:N0}'}" />
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsWontDirectPlay}" Content="{Binding WontDirectPlayCount, StringFormat='Won’t direct play {0:N0}'}"
+                                          IsVisible="{Binding HasWontDirectPlay}" ToolTip.Tip="Files Plex would still have to transcode after the run, and why" />
                             <ToggleButton Classes="chip" IsChecked="{Binding IsAll}" Content="{Binding AllCount, StringFormat='Everything {0:N0}'}" />
                             <Border Width="1" Height="18" Background="{DynamicResource RpBorder}" Margin="8,0" />
                             <Button Classes="link" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="0,0,10,0" />
@@ -580,6 +595,7 @@
                                                     <TextBlock Grid.Column="1" Classes="cell" Text="{Binding ActionText}" Padding="10,0" ToolTip.Tip="{Binding ActionText}"
                                                                Classes.act-rewrite="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=rewrite}"
                                                                Classes.act-inplace="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=inplace}"
+                                                               Classes.act-convert="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=warn}"
                                                                Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}"
                                                                Classes.act-done="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=done}"
                                                                Classes.act-error="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=error}" />

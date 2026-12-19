@@ -36,6 +36,12 @@ public sealed class TaskChain
     /// <summary>For folder names: "Audio converter + Light cleaner".</summary>
     public string FileName => string.Join(" + ", Steps.Select(s => s.Task.Name));
 
+    /// <summary>The name inside a sentence: "the audio converter", but "the Plex Direct Play" keeps its capitals.</summary>
+    public static string InProse(string name) => name.StartsWith("Plex", StringComparison.Ordinal) ? name : name.ToLowerInvariant();
+
+    /// <summary>"Plex Direct Play → audio converter → light cleaner", for sentences.</summary>
+    public string ProseName => string.Join(" → ", Steps.Select(s => InProse(s.Task.Name)));
+
     /// <summary>Every step's file is read at Analyze, so every step's probe tool is needed.</summary>
     public IReadOnlyList<ToolId> AnalyzeTools => Steps.SelectMany(s => s.Task.AnalyzeTools).Distinct().ToList();
     /// <summary>A run probes between steps too.</summary>
@@ -52,7 +58,7 @@ public sealed class TaskChain
         {
             var task = First;
             if (!task.Handles(Path.GetExtension(f.Path)))
-                return TaskHelpers.NotHandled(f.Path, task.Id, $"{Ext(f.Path)} files aren't handled by the {task.Name.ToLowerInvariant()}", f.Size);
+                return TaskHelpers.NotHandled(f.Path, task.Id, $"{Ext(f.Path)} files aren't handled by the {InProse(task.Name)}", f.Size);
             var info = await ProbeCachedAsync(task, tools, f, ct);
             return info.Error != null ? TaskHelpers.Failed(f.Path, task.Id, info.Error, f.Size) : task.Plan(info.Info!, Steps[0].Options);
         }
@@ -95,7 +101,7 @@ public sealed class TaskChain
             var (task, options) = Steps[i];
             if (!task.Handles(Path.GetExtension(currentPath)))
             {
-                stages.Add(TaskHelpers.NotHandled(currentPath, task.Id, $"{Ext(currentPath)} files aren't handled by the {task.Name.ToLowerInvariant()}", size));
+                stages.Add(TaskHelpers.NotHandled(currentPath, task.Id, $"{Ext(currentPath)} files aren't handled by the {InProse(task.Name)}", size));
                 continue;
             }
             var info = sources[i];
@@ -150,12 +156,22 @@ public sealed class TaskChain
             why = "Nothing to do for any of the tasks";
         }
         var last = changing.Count > 0 ? changing[^1].s : null;
+        // The Plex check looks at the file as it will be once every step is done: audio the converter fixes, or
+        // subtitles the cleaner removes, are no reason to flag it.
+        var issues = new List<string>();
+        if (Steps[0].Task is PlexCheckTask && Steps[0].Options is PlexCheckOptions pco && sources[0] is { } src && stages[0].Action == FileAction.NoChange)
+        {
+            var final = src;
+            foreach (var s in stages) final = PlanEffects.Apply(final, s);
+            issues = PlexRules.Issues(final, pco);
+        }
         var output = last == null ? path : Path.Join(Path.GetDirectoryName(path), Path.GetFileName(last.OutputPath));
         return new FilePlan
         {
             Path = path, TaskId = Id, Info = info, Action = action, Why = why, OutputPath = output,
             Size = info?.Size ?? size, EstimatedSize = last?.EstimatedSize ?? info?.Size ?? size,
             Notes = [.. changing.SelectMany(x => x.s.Notes.Select(n => $"{Steps[x.i].Task.Name}: {n}")).Distinct(), .. OrderNotes(stages, output)],
+            PlexIssues = issues,
             Stages = stages, StageSources = sources.ToList(), StageNames = Steps.Select(s => s.Task.Name).ToList(),
         };
     }
@@ -166,7 +182,7 @@ public sealed class TaskChain
         for (int i = 0; i < stages.Count; i++)
             if (stages[i].Action == FileAction.NotHandled && Steps[i].Task.Handles(Path.GetExtension(output))
                 && stages.Skip(i + 1).Any(s => s.ChangesSomething))
-                yield return $"The {Steps[i].Task.Name.ToLowerInvariant()} skips {Ext(stages[i].Path)} files, so it leaves this one alone. Put it after the steps that make it {Ext(output)} to do it too.";
+                yield return $"The {InProse(Steps[i].Task.Name)} skips {Ext(stages[i].Path)} files, so it leaves this one alone. Put it after the steps that make it {Ext(output)} to do it too.";
     }
 
     private static string Lower(string s) => s.Length > 1 && char.IsUpper(s[0]) && !char.IsUpper(s[1]) ? char.ToLowerInvariant(s[0]) + s[1..] : s;

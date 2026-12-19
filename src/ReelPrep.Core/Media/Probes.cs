@@ -128,7 +128,7 @@ public static class FfprobeProbe
 {
     private const string Entries =
         "format=duration,format_name:format_tags:" +
-        "stream=index,codec_type,codec_name,channels,channel_layout,bit_rate:stream_tags:" +
+        "stream=index,codec_type,codec_name,profile,pix_fmt,width,height,channels,channel_layout,bit_rate:stream_tags:" +
         "stream_disposition=default,forced,hearing_impaired,comment,attached_pic";
 
     public static async Task<MediaInfo> ProbeAsync(string ffprobe, string path, CancellationToken ct = default)
@@ -172,6 +172,10 @@ public static class FfprobeProbe
                     TypeIndex = counts[type] - 1,
                     Type = type,
                     Codec = MkvMergeProbe.Str(s, "codec_name") ?? "?",
+                    Profile = MkvMergeProbe.Str(s, "profile"),
+                    PixelFormat = MkvMergeProbe.Str(s, "pix_fmt"),
+                    Width = (int)MkvMergeProbe.Long(s, "width"),
+                    Height = (int)MkvMergeProbe.Long(s, "height"),
                     Channels = (int)MkvMergeProbe.Long(s, "channels"),
                     ChannelLayout = MkvMergeProbe.Str(s, "channel_layout"),
                     BitRate = bitRate,

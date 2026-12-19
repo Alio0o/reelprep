@@ -88,6 +88,10 @@ public sealed class FilePlan
     public long EstimatedSize { get; init; }
     /// <summary>Things worth knowing that don't stop the file (an existing .mkv, an unknown bitrate…).</summary>
     public List<string> Notes { get; init; } = [];
+    /// <summary>Why Plex would have to transcode the file (as it will be after every step), from the Plex Direct Play
+    /// check. Empty: it plays directly, or the check isn't part of the task.</summary>
+    public List<string> PlexIssues { get; init; } = [];
+    public bool WontDirectPlay => PlexIssues.Count > 0;
 
     /// <summary>A chain of tasks: each step's own plan, in order (empty for a single task).</summary>
     public IReadOnlyList<FilePlan> Stages { get; init; } = [];

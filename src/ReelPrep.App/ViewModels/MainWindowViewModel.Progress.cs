@@ -134,7 +134,7 @@ public sealed partial class MainWindowViewModel
             _filesDone = _filesFailed = 0;
             _runStart = DateTime.Now;
         }
-        ProgressTitle = $"Running the {Results?.Chain.Name.ToLowerInvariant()}";
+        ProgressTitle = $"Running the {Results?.Chain.ProseName}";
         Tick();
         StartTimer();
     }

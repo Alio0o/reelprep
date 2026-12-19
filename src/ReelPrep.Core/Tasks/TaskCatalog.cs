@@ -7,7 +7,7 @@ namespace ReelPrep.Core.Tasks;
 /// </summary>
 public static class TaskCatalog
 {
-    public static IReadOnlyList<IMediaTask> All { get; } = [new AudioConverterTask(), new LightCleanerTask()];
+    public static IReadOnlyList<IMediaTask> All { get; } = [new PlexCheckTask(), new AudioConverterTask(), new LightCleanerTask()];
 
     public static int Rank(IMediaTask task)
     {

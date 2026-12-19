@@ -19,6 +19,7 @@ public sealed class AppSettings
     public Dictionary<string, List<string>> AddOns { get; set; } = [];
     public CleanerOptions Cleaner { get; set; } = new();
     public AudioOptions Audio { get; set; } = new();
+    public PlexCheckOptions PlexCheck { get; set; } = new();
     public RunSettings Run { get; set; } = new();
     /// <summary>Kept originals older than this are deleted when the app starts (at most 14 days).</summary>
     public int KeepDays { get; set; } = 14;

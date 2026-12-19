@@ -14,6 +14,18 @@ and only then put in its place. When a file only needs new labels, it isn't copi
 
 ## Tasks
 
+- **Plex Direct Play** (any video file; the top task)
+  - The goal: every file plays in Plex without the server transcoding it (handy when Plex runs on a NAS).
+  - Takes the audio converter and the light cleaner along, both on by default, so one run converts audio Plex can't
+    play directly and cleans the tracks. Their options are the same as when they run on their own.
+  - Then checks each file as it will be after those steps and lists the ones Plex would still transcode under
+    **Won't direct play**, with the reason: old video (MPEG-2, VC-1, XviD/DivX, WMV), 10-bit H.264, AV1, video bigger
+    than 4K, AVI and other containers, audio left unconverted, and picture subtitles (PGS, VobSub), which Plex burns
+    into the video when shown. Styled ASS subtitles can be flagged too (off by default).
+  - It never converts video: flagged files are left for you to replace or convert.
+
+  ![Plex Direct Play after Analyze: the files that would still transcode, and why](docs/images/7-plex-direct-play.png)
+
 - **Light cleaner** (any video file)
   - Keeps the audio in the languages you pick and the subtitles in the languages you pick (English by default; tick
     several, e.g. English and Hindi), and removes the rest. Files with none of your audio languages keep all their

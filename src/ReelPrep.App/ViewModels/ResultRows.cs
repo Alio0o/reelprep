@@ -346,6 +346,8 @@ public sealed partial class FileRow : ResultRow
         RowStatus.Stopped => "Stopped (original kept)",
         RowStatus.Skipped when Plan.ChangesSomething => "Skipped",
         _ when Plan.ChangesSomething && !Included => "Left out: " + Plan.Why,
+        _ when Plan.WontDirectPlay && !Plan.ChangesSomething => "Won't direct play: " + string.Join("; ", Plan.PlexIssues),
+        _ when Plan.WontDirectPlay => Plan.Why + " · still won't direct play",
         _ => Plan.Why,
     };
 
@@ -355,6 +357,7 @@ public sealed partial class FileRow : ResultRow
         RowStatus.Failed => "error",
         _ when Plan.Action == FileAction.Failed => "error",
         _ when Plan.Action == FileAction.NotHandled => "quiet",
+        _ when Plan.WontDirectPlay && !Plan.ChangesSomething => "warn",
         _ when !WillRun => "quiet",
         _ when Plan.Action == FileAction.InPlace => "inplace",
         _ => "rewrite",
@@ -370,7 +373,8 @@ public sealed partial class FileRow : ResultRow
         + (Plan.Action == FileAction.Rewrite ? (Plan.IsChain
             ? ". The steps work one after the other on a copy in .reelprep\\work; the original is replaced once, after the last step's result is checked."
             : ". A new file is written next to it, checked, then swapped in.") : "");
-    public override IReadOnlyList<string> DetailChanges => [.. Plan.Changes(), .. Plan.Notes.Select(n => "Note: " + n)];
+    public override IReadOnlyList<string> DetailChanges =>
+        [.. Plan.PlexIssues.Select(i => "Won't direct play: " + i), .. Plan.Changes(), .. Plan.Notes.Select(n => "Note: " + n)];
     public override string DetailResult => Result == null ? "" : Result.Message + (Result.KeptAt != null ? $" The original is kept at {Result.KeptAt}." : "");
 }
 

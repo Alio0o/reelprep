@@ -20,6 +20,7 @@ public sealed partial class TaskCard(IMediaTask task, string icon, object option
     public string Description => Task.Description;
     public bool IsCleaner => Icon == "broom";
     public bool IsAudio => Icon == "audio";
+    public bool IsPlex => Icon == "plex";
 
     /// <summary>Tasks this one can run on each file after its own work ("Then run the light cleaner").</summary>
     public List<AddOnChoice> AddOns { get; } = [];
@@ -36,7 +37,7 @@ public sealed partial class AddOnChoice(TaskCard owner, TaskCard card) : Observa
 {
     public TaskCard Owner { get; } = owner;
     public TaskCard Card { get; } = card;
-    public string Label => $"Then run the {Card.Name.ToLowerInvariant()} on each file";
+    public string Label => $"Then run the {Core.Tasks.TaskChain.InProse(Card.Name)} on each file";
     public string Hint => Card.Description + " Its options are below.";
 
     internal Action<AddOnChoice>? Changed { get; set; }
@@ -69,6 +70,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Tools = new ToolSet(Settings.ToolPaths);
         Cleaner = Settings.Cleaner.Clone();
         Audio = Settings.Audio.Clone();
+        PlexCheck = Settings.PlexCheck.Clone();
         Run = Settings.Run.Clone();
         LoadTasks();
         Folder = Settings.LastFolder ?? "";
@@ -83,6 +85,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _loadingTasks = true;
         var cards = new List<TaskCard>
         {
+            new(new PlexCheckTask(), "plex", PlexCheck),
             new(new LightCleanerTask(), "broom", Cleaner),
             new(new AudioConverterTask(), "audio", Audio),
         };
@@ -93,7 +96,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 if (cards.FirstOrDefault(x => x.Task.Id == t.Id) is not { } other) continue;
                 var addOn = new AddOnChoice(c, other)
                 {
-                    IsOn = Settings.AddOns.TryGetValue(c.Task.Id, out var on) && on.Contains(t.Id),
+                    // Plex Direct Play does everything unless told otherwise: the audio converter and the cleaner are on.
+                    IsOn = Settings.AddOns.TryGetValue(c.Task.Id, out var on) ? on.Contains(t.Id) : c.Task is PlexCheckTask,
                     Changed = AddOnChanged,
                 };
                 c.AddOns.Add(addOn);
@@ -113,6 +117,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<string> Activity { get; } = [];
     public CleanerOptions Cleaner { get; }
     public AudioOptions Audio { get; }
+    public PlexCheckOptions PlexCheck { get; }
     public RunSettings Run { get; }
 
     // ---------- dialogs (set by the window) ----------
@@ -146,6 +151,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Show a task's options: it's picked, or ticked to run after the picked one.</summary>
     public bool IsCleaner => Chain.Steps.Any(s => s.Task is LightCleanerTask);
     public bool IsAudio => Chain.Steps.Any(s => s.Task is AudioConverterTask);
+    public bool IsPlexCheck => Chain.Steps.Any(s => s.Task is PlexCheckTask);
     public bool IsChain => !Chain.IsSingle;
     /// <summary>The light cleaner's heading, which says when it runs as an add-on.</summary>
     public string CleanerHeading => SelectedTask.IsCleaner ? "LIGHT CLEANER" : "LIGHT CLEANER · AFTERWARDS, ON EACH FILE";
@@ -199,7 +205,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         // Other tasks read and plan differently: the old results don't apply.
         if (Results != null && Results.Chain.Id != Chain.Id) Results = null;
         if (Results == null) BringBackAnalysis();
-        Notify(nameof(IsCleaner), nameof(IsAudio), nameof(IsChain), nameof(ChainName), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary), nameof(CleanerHeading));
+        Notify(nameof(IsCleaner), nameof(IsAudio), nameof(IsPlexCheck), nameof(IsChain), nameof(ChainName), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary), nameof(CleanerHeading));
     }
 
     private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanRun), nameof(HasRunKept), nameof(RunKeptText));
@@ -330,8 +336,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
         set { Cleaner.RemoveTags = value; OptionsChanged(); }
     }
 
+    public bool FlagImageSubtitles
+    {
+        get => PlexCheck.FlagImageSubtitles;
+        set { PlexCheck.FlagImageSubtitles = value; OptionsChanged(); }
+    }
+
+    public bool FlagStyledSubtitles
+    {
+        get => PlexCheck.FlagStyledSubtitles;
+        set { PlexCheck.FlagStyledSubtitles = value; OptionsChanged(); }
+    }
+
     private void OptionsChanged()
     {
+        Settings.PlexCheck = PlexCheck.Clone();
         Settings.Cleaner = Cleaner.Clone();
         Settings.Audio = Audio.Clone();
         Settings.Save();
@@ -386,7 +405,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             var missing = Chain.AnalyzeTools.Concat(Chain.RunTools).Distinct().Where(t => !Tools.Has(t)).Select(t => ToolLocator.Package(t)).Distinct()
                 .Select(ToolLocator.PackageName).ToList();
-            return missing.Count == 0 ? "" : $"The {Chain.Name.ToLowerInvariant()} needs {string.Join(" and ", missing)}, which isn't installed.";
+            return missing.Count == 0 ? "" : $"The {Chain.ProseName} needs {string.Join(" and ", missing)}, which isn't installed.";
         }
     }
 
@@ -500,8 +519,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var started = DateTime.Now;
         var chain = Chain;
         Log(auto
-            ? $"Bringing back the analysis of {Folder} for the {chain.Name.ToLowerInvariant()}: only new or changed files are read…"
-            : $"Analyzing {Folder} for the {chain.Name.ToLowerInvariant()}…");
+            ? $"Bringing back the analysis of {Folder} for the {chain.ProseName}: only new or changed files are read…"
+            : $"Analyzing {Folder} for the {chain.ProseName}…");
         try
         {
             var result = await Analyzer.AnalyzeAsync(Folder, chain, Tools, OnAnalyzeProgress, OnPlanned, _cts.Token);
@@ -577,7 +596,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         BeginRunProgress(files);
         runner.Progress += OnRunProgress;
         runner.StepStarted += OnStepStarted;
-        Log($"Running the {chain.Name.ToLowerInvariant()} on {Format.Plural(files.Count, "file")}. Report: {report.Dir}");
+        Log($"Running the {chain.ProseName} on {Format.Plural(files.Count, "file")}. Report: {report.Dir}");
         int ok = 0, failed = 0, stopped = 0;
         bool keptAny = false;
         try

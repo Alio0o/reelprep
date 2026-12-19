@@ -138,6 +138,20 @@ internal static class Program
         chain.Selected = chain.Files.First(f => f.Name.StartsWith("Multi Language"));
         Save(window, outDir, "11-chain-done");
 
+        // 12. Plex Direct Play: the check with both others along, on the untouched copy of the test media.
+        var media3 = Path.Join(outDir, "demo-media-plex");
+        if (Directory.Exists(media3)) DeleteTree(media3);
+        CopyTree(Path.GetFullPath(args[1]), media3);
+        vm.ChooseTasks(typeof(PlexCheckTask), typeof(AudioConverterTask), typeof(LightCleanerTask));
+        vm.UseFolder(media3);
+        Wait(vm.AnalyzeCommand.ExecuteAsync(null));
+        var plex = vm.Results!;
+        plex.Filter = plex.HasWontDirectPlay ? ResultFilter.WontDirectPlay : ResultFilter.All;
+        plex.Selected = plex.Files.FirstOrDefault(f => f.Plan.WontDirectPlay) ?? plex.Files.First();
+        Save(window, outDir, "12-plex-analyzed");
+        plex.Filter = ResultFilter.All;
+        Save(window, outDir, "13-plex-all");
+
         // 6. Dialogs.
         var tools = new ToolsWindow(new ToolsViewModel(vm.Tools, vm.Settings)) { Width = 720, Height = 600 };
         tools.Show();

@@ -5,7 +5,7 @@ using ReelPrep.Core.Tools;
 namespace ReelPrep.Screens;
 
 /// <summary>
-/// --run cleaner|audio|chain &lt;folder&gt; [--delete] [--readthrough] [--only text] [--stop-after seconds] [--no-wait] [--keep-subs]
+/// --run cleaner|audio|chain &lt;folder&gt; [--delete] [--readthrough] [--only text] [--stop-after seconds] [--no-wait] [--keep-subs] [--analyze-only]; "plex": Plex Direct Play with both others
 /// Analyze, then run the task on every file that needs it with the app's runner and report. Afterwards it waits for
 /// the network share's cached dates to expire and checks every done file still has its old modified date.
 /// </summary>
@@ -19,6 +19,7 @@ internal static class RunMode
         var chain = new TaskChain(which switch
         {
             "audio" => [new ChainStep(new AudioConverterTask(), new AudioOptions())],
+            "plex" => [new ChainStep(new PlexCheckTask(), new PlexCheckOptions()), new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs") })],
             "chain" => [new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs") })],
             _ => [new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs") })],
         });
@@ -32,6 +33,16 @@ internal static class RunMode
 
         var result = Analyzer.AnalyzeAsync(folder, chain, tools, _ => { }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
         foreach (var line in result.Recovered) Console.WriteLine("recovered: " + line);
+        if (flags.Contains("--analyze-only"))
+        {
+            // Reads only: what Analyze plans, and every file Plex would still transcode, with why.
+            foreach (var g in result.Plans.GroupBy(p => p.Action)) Console.WriteLine($"{g.Key}: {g.Count()}");
+            var flagged = result.Plans.Where(p => p.WontDirectPlay).ToList();
+            Console.WriteLine($"Won't direct play: {flagged.Count}");
+            foreach (var g in flagged.SelectMany(p => p.PlexIssues).GroupBy(i => i).OrderByDescending(g => g.Count())) Console.WriteLine($"  {g.Count(),5}  {g.Key}");
+            foreach (var p in flagged.Take(40)) Console.WriteLine($"  - {Path.GetRelativePath(folder, p.Path)}: {string.Join("; ", p.PlexIssues)}");
+            return 0;
+        }
         var todo = result.Plans.Where(p => p.ChangesSomething && (only == null || Path.GetFileName(p.Path).Contains(only, StringComparison.OrdinalIgnoreCase))).ToList();
         var start = DateTime.Now;
         using var report = new RunReport(chain.FileName, folder, Runner.Describe(chain, settings), start);

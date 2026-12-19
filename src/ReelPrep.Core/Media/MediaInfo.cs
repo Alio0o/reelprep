@@ -39,6 +39,11 @@ public sealed record Track
     /// name and MIME type, so it can be attached again after ffmpeg, which can't copy it.</summary>
     public string? AttachmentName { get; init; }
     public string? AttachmentMime { get; init; }
+    /// <summary>Video only (ffprobe): "High", "High 10", "Main 10"; the pixel format ("yuv420p10le"); the frame size.</summary>
+    public string? Profile { get; init; }
+    public string? PixelFormat { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
     /// <summary>Names of the stream's tags (ffprobe), so stale ones can be cleared after converting.</summary>
     public IReadOnlyList<string> TagKeys { get; init; } = [];
 
