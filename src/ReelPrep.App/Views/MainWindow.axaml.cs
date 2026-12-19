@@ -36,6 +36,7 @@ public partial class MainWindow : Window
         ResultsList.AddHandler(PointerWheelChangedEvent, (_, _) => PauseFollowing(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
         ResultsList.AddHandler(PointerPressedEvent, (_, _) => PauseFollowing(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
         ResultsList.AddHandler(KeyDownEvent, (_, _) => PauseFollowing(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.F1) { e.Handled = true; _ = AboutWindow.Open(this); } };
     }
 
     // ---------- dropping a folder on the window ----------
@@ -170,6 +171,18 @@ public partial class MainWindow : Window
         vm.OptionsDialog = main => OptionsWindow.Edit(this, main);
         vm.Activity.CollectionChanged += OnActivityChanged;
         vm.RunFileStarted += row => Avalonia.Threading.Dispatcher.UIThread.Post(() => FollowRow(row));
+    }
+
+    // ---------- Help ----------
+
+    private void OnAbout(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _ = AboutWindow.Open(this);
+    private void OnProjectPage(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => OpenUrl(AboutWindow.RepoUrl);
+    private void OnReleases(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => OpenUrl(AboutWindow.RepoUrl + "/releases/latest");
+
+    private static void OpenUrl(string url)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
     // ---------- following the file being worked on ----------

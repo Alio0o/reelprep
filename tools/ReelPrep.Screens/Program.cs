@@ -158,6 +158,11 @@ internal static class Program
         Save(tools, outDir, "6-tools");
         tools.Close();
 
+        var about = new AboutWindow();
+        about.Show();
+        Save(about, outDir, "14-about");
+        about.Close();
+
         var kept = new KeptOriginalsWindow(new KeptOriginalsViewModel([media], null, vm.Settings.KeepDays)) { Width = 860, Height = 560 };
         kept.Show();
         Save(kept, outDir, "7-kept-originals");

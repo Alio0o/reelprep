@@ -154,6 +154,12 @@
                 <Separator />
                 <MenuItem Header="Options…" Command="{Binding ProgramOptionsCommand}" InputGesture="Alt+P" />
             </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="Project page and source code" Click="OnProjectPage" />
+                <MenuItem Header="Check for a newer version" Click="OnReleases" />
+                <Separator />
+                <MenuItem Header="About ReelPrep" Click="OnAbout" InputGesture="F1" />
+            </MenuItem>
         </Menu>
 
         <!-- Toolbar -->
