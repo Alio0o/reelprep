@@ -51,7 +51,8 @@ public sealed class CleanerOptions
 /// <summary>
 /// The light cleaner (from _plex_light_cleaner.ps1): video untouched; English audio kept and other audio removed when
 /// English exists; English subtitles only (all removed when none is English), formats untouched; fonts and other
-/// attachments kept; title and tags cleaned; track names and languages normalised; other formats become MKV.
+/// attachments kept; title and tags cleaned; track names and languages normalised; other formats become MKV, except
+/// MP4 and M4V, which stay as they are (written again with ffmpeg only when tracks are removed).
 /// When only labels change, the file is edited in place with mkvpropedit instead of being written again.
 /// </summary>
 public sealed partial class LightCleanerTask : IMediaTask
@@ -60,7 +61,14 @@ public sealed partial class LightCleanerTask : IMediaTask
     public string Name => "Light cleaner";
     public string Description => "Keeps audio and subtitles in your languages, removes the rest, cleans titles, tags and track names. Video is never re-encoded.";
     public IReadOnlyList<ToolId> AnalyzeTools => [ToolId.Mkvmerge];
-    public IReadOnlyList<ToolId> RunTools => [ToolId.Mkvmerge, ToolId.Mkvpropedit];
+    public IReadOnlyList<ToolId> RunTools => [ToolId.Mkvmerge, ToolId.Mkvpropedit, ToolId.Ffmpeg];
+
+    /// <summary>MP4 and M4V stay MP4: every Plex player plays them, and turning them into MKV only cost a full copy.
+    /// They have no header editor like mkvpropedit, so they are written again (by ffmpeg) only when tracks go.</summary>
+    internal static bool KeepsMp4(MediaInfo info) =>
+        info.IsMp4 && Path.GetExtension(info.Path).ToLowerInvariant() is ".mp4" or ".m4v";
+
+    private static bool Mp4Out(FilePlan plan) => Path.GetExtension(plan.OutputPath).ToLowerInvariant() is ".mp4" or ".m4v";
 
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -80,7 +88,8 @@ public sealed partial class LightCleanerTask : IMediaTask
         if (info.Unsupported)
             return TaskHelpers.NotHandled(path, Id, $"mkvmerge can read {info.Container} files but can't remux them", info.Size);
 
-        var output = Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase) ? path : Path.ChangeExtension(path, ".mkv");
+        bool mp4 = KeepsMp4(info);
+        var output = mp4 || Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase) ? path : Path.ChangeExtension(path, ".mkv");
         List<string> audioList = o.AudioLanguages.Count > 0 ? o.AudioLanguages : ["eng"];
         List<string> subList = o.SubtitleLanguages.Count > 0 ? o.SubtitleLanguages : ["eng"];
         var audioLangs = audioList.ToHashSet();
@@ -186,8 +195,10 @@ public sealed partial class LightCleanerTask : IMediaTask
         bool removeTags = o.RemoveTags && info.HasTags;
         if (!o.TidyTrackNames)
             foreach (var c in changes) { c.NewName = null; c.NewLanguage = null; }
+        if (mp4)
+            foreach (var c in changes) c.NewName = null; // MP4 track names are left as they are; languages are still set
         int dropped = changes.Count(c => c.Action == TrackAction.Drop);
-        bool remux = !info.IsMatroska;
+        bool remux = !info.IsMatroska && !mp4;
         var notes = new List<string>();
 
         FileAction action;
@@ -209,6 +220,12 @@ public sealed partial class LightCleanerTask : IMediaTask
                     Size = info.Size, EstimatedSize = info.Size,
                     Why = $"{Path.GetFileName(output)} is already there; this file is left as it is",
                 };
+        }
+        else if (mp4)
+        {
+            // Changing only the title, tags or labels of an MP4 means copying the whole file: not worth it.
+            action = FileAction.NoChange;
+            why2 = "MP4 with nothing to remove; left as it is";
         }
         else if (newTitle != null || removeTags || changes.Any(c => c.Relabels))
         {
@@ -284,6 +301,7 @@ public sealed partial class LightCleanerTask : IMediaTask
 
     public IReadOnlyList<ToolStep> Steps(FilePlan plan, object options, string target)
     {
+        if (Mp4Out(plan)) return [Mp4Step(plan, target)];
         if (plan.Action == FileAction.InPlace)
         {
             var a = new List<string> { target };
@@ -339,12 +357,37 @@ public sealed partial class LightCleanerTask : IMediaTask
         return [new ToolStep(ToolId.Mkvmerge, args, ProgressKind.Mkvmerge)];
     }
 
+    /// <summary>An MP4 written again as MP4: the removed tracks left out, everything else copied (no re-encoding).</summary>
+    private static ToolStep Mp4Step(FilePlan plan, string target)
+    {
+        var info = plan.Info!;
+        var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-i", plan.Path, "-map", "0", "-map", "-0:d?" };
+        foreach (var c in plan.Tracks.Where(c => !c.Kept))
+        {
+            var spec = c.Track.Type switch { TrackType.Audio => "a", TrackType.Subtitle => "s", _ => null };
+            if (spec != null) a.AddRange(["-map", $"-0:{spec}:{c.Track.TypeIndex}"]);
+        }
+        a.AddRange(["-map_chapters", "0", "-c", "copy"]);
+        if (plan.RemoveTags) a.AddRange(["-map_metadata:g", "-1"]); // the file's own tags; track languages stay
+        var title = plan.NewTitle ?? info.Title;
+        if (!string.IsNullOrEmpty(title)) a.AddRange(["-metadata", "title=" + title]);
+        var seen = new Dictionary<TrackType, int>();
+        foreach (var c in plan.Tracks.Where(c => c.Kept))
+        {
+            int n = seen[c.Track.Type] = seen.GetValueOrDefault(c.Track.Type) + 1;
+            var spec = c.Track.Type switch { TrackType.Video => "v", TrackType.Audio => "a", TrackType.Subtitle => "s", _ => null };
+            if (spec != null && c.NewLanguage != null) a.AddRange([$"-metadata:s:{spec}:{n - 1}", "language=" + c.NewLanguage]);
+        }
+        a.AddRange(["-max_muxing_queue_size", "4096", "-progress", "pipe:1", "-nostats", "-f", "mp4", target]);
+        return new ToolStep(ToolId.Ffmpeg, a, ProgressKind.Ffmpeg);
+    }
+
     /// <summary>The kept tracks in the order a rewrite writes them: video, audio, subtitles, then anything else,
     /// each group in its original order. A header edit leaves the order as it was.</summary>
     internal static List<TrackChange> OutputOrder(FilePlan plan)
     {
         var kept = plan.Tracks.Where(c => c.Kept).ToList();
-        if (plan.Action != FileAction.Rewrite) return kept;
+        if (plan.Action != FileAction.Rewrite || Mp4Out(plan)) return kept; // ffmpeg keeps the order
         static int Rank(TrackType t) => t switch { TrackType.Video => 0, TrackType.Audio => 1, TrackType.Subtitle => 2, _ => 3 };
         return kept.Select((c, i) => (c, i)).OrderBy(x => Rank(x.c.Track.Type)).ThenBy(x => x.i).Select(x => x.c).ToList();
     }
@@ -352,7 +395,8 @@ public sealed partial class LightCleanerTask : IMediaTask
     public VerifyResult Verify(FilePlan plan, MediaInfo output)
     {
         var input = plan.Info!;
-        if (!output.IsMatroska) return VerifyResult.Fail($"The result is {output.Container}, not Matroska.");
+        bool mp4 = Mp4Out(plan);
+        if (mp4 ? !output.IsMp4 : !output.IsMatroska) return VerifyResult.Fail($"The result is {output.Container}, not {(mp4 ? "MP4" : "Matroska")}.");
         var kept = OutputOrder(plan);
         if (output.Tracks.Count != kept.Count)
             return VerifyResult.Fail($"Expected {kept.Count} tracks, found {output.Tracks.Count}.");
@@ -362,22 +406,29 @@ public sealed partial class LightCleanerTask : IMediaTask
             var got = output.Tracks[i];
             var n = $"Track {i + 1}";
             if (got.Type != want.Track.Type) return VerifyResult.Fail($"{n} is {got.Type}, expected {want.Track.Type}.");
-            bool codecMayChange = !input.IsMatroska && got.Type == TrackType.Subtitle; // MP4 timed text becomes SRT
+            bool codecMayChange = !input.IsMatroska && !mp4 && got.Type == TrackType.Subtitle; // MP4 timed text becomes SRT
             if (!codecMayChange && got.Codec != want.Track.Codec) return VerifyResult.Fail($"{n} is {got.Codec}, expected {want.Track.Codec}.");
             if (got.Channels != want.Track.Channels) return VerifyResult.Fail($"{n} has {got.Channels} channels, expected {want.Track.Channels}.");
             var name = want.NewName ?? want.Track.Name ?? "";
-            if ((got.Name ?? "") != name) return VerifyResult.Fail($"{n} is named “{got.Name}”, expected “{name}”.");
+            if (!mp4 && (got.Name ?? "") != name) return VerifyResult.Fail($"{n} is named “{got.Name}”, expected “{name}”.");
             var lang = want.NewLanguage ?? want.Track.Language;
             if (!got.Language.Equals(lang, StringComparison.OrdinalIgnoreCase)) return VerifyResult.Fail($"{n} has language {got.Language}, expected {lang}.");
+            if (mp4) continue; // MP4 names and flags are whatever ffmpeg and the reader make of them
             if (got.Forced != want.Track.Forced || got.Default != want.Track.Default && input.IsMatroska)
                 return VerifyResult.Fail($"{n} lost its default or forced flag.");
         }
+        if (mp4) return LengthCheck(plan, input, output, kept, "MP4 kept as MP4; ");
         var title = plan.NewTitle ?? input.Title ?? "";
         if ((output.Title ?? "") != title && !(plan.Action == FileAction.Rewrite && plan.NewTitle == null && input.Title == null))
             return VerifyResult.Fail($"The title is “{output.Title}”, expected “{title}”.");
         if (output.HasTags && (plan.RemoveTags || !input.HasTags)) return VerifyResult.Fail("Tags are still there.");
         if (output.Attachments != input.Attachments) return VerifyResult.Fail($"{input.Attachments} attachment(s) before, {output.Attachments} after.");
         if (input.IsMatroska && output.Chapters != input.Chapters) return VerifyResult.Fail($"{input.Chapters} chapter(s) before, {output.Chapters} after.");
+        return LengthCheck(plan, input, output, kept, "");
+    }
+
+    private static VerifyResult LengthCheck(FilePlan plan, MediaInfo input, MediaInfo output, List<TrackChange> kept, string prefix)
+    {
         // The file is as long as its longest track. When a removed track ran past the others (a subtitle line after
         // the credits), the new file is rightly shorter: then it must be as long as the longest track it kept.
         string lengthNote = "";
@@ -390,8 +441,9 @@ public sealed partial class LightCleanerTask : IMediaTask
                 return VerifyResult.Fail($"Length {input.DurationSeconds:F1} s before, {output.DurationSeconds:F1} s after.");
             lengthNote = $" The file is {input.DurationSeconds - output.DurationSeconds:F0} s shorter because a removed track ran past the end ({droppedLength:F1} s); the kept tracks are {keptLength:F1} s, as before.";
         }
-        return VerifyResult.Pass((plan.Action == FileAction.InPlace
+        return VerifyResult.Pass(prefix + (plan.Action == FileAction.InPlace
             ? "Labels, title and tags read back as planned; tracks unchanged."
+            : prefix.Length > 0 ? $"{kept.Count} tracks as planned (types, codecs, channels, languages) and length match."
             : $"{kept.Count} tracks as planned (types, codecs, names, languages), attachments, chapters and length match.") + lengthNote);
     }
 }

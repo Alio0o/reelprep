@@ -51,10 +51,11 @@ public sealed class TaskTests(MediaFixture media)
         Assert.Equal(FileAction.NoChange, Plan(r, "Already Clean (2018).mkv").Action);
         var mp4 = Plan(r, "Phone Clip (2022).mp4");
         Assert.Equal(FileAction.Rewrite, mp4.Action);
-        Assert.EndsWith("Phone Clip (2022).mkv", mp4.OutputPath);
+        Assert.Equal(mp4.Path, mp4.OutputPath); // stays MP4: only the Spanish audio goes
+        Assert.All(mp4.Tracks, t => Assert.Null(t.NewName));
         Assert.Equal(FileAction.Rewrite, Plan(r, "Old Rip (2005).avi").Action);
         Assert.Equal(FileAction.NotHandled, Plan(r, "Windows Media (2004).wmv").Action);
-        Assert.Equal(FileAction.NotHandled, Plan(r, "Clash (2020).mp4").Action);
+        Assert.Equal(FileAction.Rewrite, Plan(r, "Clash (2020).mp4").Action); // an MKV beside it doesn't matter any more
         Assert.Equal(FileAction.InPlace, Plan(r, "Clash (2020).mkv").Action);
 
         var traps = Plan(r, "Name Traps (2015).mkv");
@@ -85,9 +86,13 @@ public sealed class TaskTests(MediaFixture media)
         Assert.Equal(labelsBefore, File.GetLastWriteTimeUtc(Path.Join(root, "Labels Only (2021).mkv")));
         Assert.True(File.GetAttributes(readOnly).HasFlag(FileAttributes.ReadOnly));
 
-        // The MP4 became an MKV; the MP4 itself is in the kept originals.
-        Assert.True(File.Exists(Path.Join(root, "Phone Clip (2022).mkv")));
-        Assert.False(File.Exists(Path.Join(root, "Phone Clip (2022).mp4")));
+        // The MP4 stayed an MP4, without the Spanish audio; its original is in the kept originals.
+        Assert.False(File.Exists(Path.Join(root, "Phone Clip (2022).mkv")));
+        var clip = await _cleaner.ProbeAsync(media.Tools, Path.Join(root, "Phone Clip (2022).mp4"), CancellationToken.None);
+        Assert.True(clip.IsMp4);
+        Assert.Equal(["eng"], clip.Audio.Select(a => a.Language));
+        Assert.Single(clip.Subtitles);
+        Assert.Equal(FileAction.NoChange, _cleaner.Plan(clip, options).Action); // nothing left to do
         var kept = Originals.List(root);
         Assert.Contains(kept, k => k.Name == "Phone Clip (2022).mp4");
         Assert.Contains(kept, k => k.Name == "Multi Language (2020).mkv");

@@ -28,6 +28,9 @@ and only then put in its place. When a file only needs new labels, it isn't copi
   - **Header-only when possible:** if only names, titles or tags change, the file is edited in place (mkvpropedit):
     a few kilobytes written, nothing copied. Handy on a NAS. A new file is written only when tracks are removed or
     the file isn't MKV yet.
+  - **MP4 and M4V stay MP4.** Every Plex player plays them, so they are never turned into MKV. They are written again
+    (by ffmpeg, nothing re-encoded) only when tracks are removed; an MP4 that would only get new labels, title or
+    tags is left as it is, since that would mean copying the whole file. Other formats (AVI, TS, WebM…) become MKV.
   - Files that are already clean are left alone.
 - **Audio converter** (MKV, MP4, M4V)
   - **Smart Plex** (default): AAC, AC3, E-AC3 and MP3 are kept as they are, at any channels or bitrate: every Plex

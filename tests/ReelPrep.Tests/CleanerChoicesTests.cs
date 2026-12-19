@@ -36,6 +36,17 @@ public sealed class CleanerChoicesTests(MediaFixture media)
     private static TrackAction Action(FilePlan p, int id) => p.Tracks.Single(c => c.Track.Id == id).Action;
 
     [Fact]
+    public void An_MP4_that_only_needs_labels_is_left_alone()
+    {
+        var f = File();
+        var mp4 = new MediaInfo { Path = @"C:\v\Show - S01E01.mp4", Container = "MP4/QuickTime", DurationSeconds = f.DurationSeconds, Size = f.Size, Title = f.Title, GlobalTagEntries = f.GlobalTagEntries, Tracks = f.Tracks };
+        var p = new LightCleanerTask().Plan(mp4, new CleanerOptions { RemoveOtherAudio = false, RemoveOtherSubtitles = false });
+        Assert.Equal(FileAction.NoChange, p.Action);
+        var dropping = new LightCleanerTask().Plan(mp4, new CleanerOptions());
+        Assert.Equal((FileAction.Rewrite, mp4.Path), (dropping.Action, dropping.OutputPath));
+    }
+
+    [Fact]
     public void Everything_on_removes_tracks_and_tidies()
     {
         var p = Plan(_ => { });

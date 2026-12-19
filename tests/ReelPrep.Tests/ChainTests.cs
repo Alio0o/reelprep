@@ -76,10 +76,10 @@ public sealed class ChainTests(MediaFixture media)
         Assert.Single(multi.Stages[1].Tracks, t => t.Track.Type == TrackType.Audio);
         Assert.Contains("Light cleaner", multi.Why);
 
-        // An MP4 becomes an MKV in step 1; step 2 plans for the MKV, and the result goes there.
+        // An MP4 stays an MP4 through both steps.
         var mp4 = Plan(r, "Phone Clip (2022).mp4");
-        Assert.EndsWith(".mkv", mp4.Stages[1].Path);
-        Assert.EndsWith("Phone Clip (2022).mkv", mp4.OutputPath);
+        Assert.EndsWith(".mp4", mp4.Stages[1].Path);
+        Assert.EndsWith("Phone Clip (2022).mp4", mp4.OutputPath);
 
         // AVI: the audio converter doesn't take it, but it does take the MKV the cleaner makes of it.
         var avi = Plan(r, "Old Rip (2005).avi");
