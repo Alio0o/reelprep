@@ -204,6 +204,7 @@ public sealed partial class ResultsViewModel : ObservableObject
 
     internal void FileReplanned(FileRow row)
     {
+        if (_building) return; // planning every file again: refreshed once, at the end (not once per file)
         Rebuild();
         if (Selected is TrackRow t && t.File == row)
             Selected = row.Tracks.OfType<TrackRow>().FirstOrDefault(x => x.Stage == t.Stage && x.Change.Track.Id == t.Change.Track.Id) ?? (ResultRow)row;

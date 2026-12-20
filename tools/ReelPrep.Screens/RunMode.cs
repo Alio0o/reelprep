@@ -34,6 +34,19 @@ internal static class RunMode
 
         var result = Analyzer.AnalyzeAsync(folder, chain, tools, _ => { }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
         foreach (var line in result.Recovered) Console.WriteLine("recovered: " + line);
+        if (flags.Contains("--replan-bench"))
+        {
+            // Times what the app does when an option changes: every analyzed file planned again, on a big folder.
+            var rvm = new ReelPrep.App.ViewModels.ResultsViewModel(result, chain);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            rvm.ReplanAll();
+            Console.WriteLine($"ReplanAll: {result.Plans.Count} files in {sw.ElapsedMilliseconds} ms");
+            sw.Restart();
+            var narrow = new TaskChain([chain.Steps[0]]);
+            var again = Analyzer.Rechain(result, result.Plans, chain, narrow);
+            Console.WriteLine($"Rechain to {narrow.Name}: {(again == null ? "needs reading" : again.Plans.Count + " files")} in {sw.ElapsedMilliseconds} ms");
+            return 0;
+        }
         if (flags.Contains("--analyze-only"))
         {
             // Reads only: what Analyze plans, and every file Plex would still transcode, with why.
