@@ -50,6 +50,33 @@
             <Setter Property="Padding" Value="9,5,9,4" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
+        <!-- Option sections: a row per kind of work, opened one at a time -->
+        <Style Selector="Border.section">
+            <Setter Property="BorderBrush" Value="{DynamicResource RpBorder}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="0,2" />
+        </Style>
+        <Style Selector="Border.section.last">
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Button.sectionhead">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="4,6" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="TextBlock.chevron">
+            <Setter Property="Margin" Value="10,0,2,0" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource RpMuted}" />
+        </Style>
+        <Style Selector="StackPanel.sectionbody">
+            <Setter Property="Spacing" Value="8" />
+            <Setter Property="Margin" Value="34,2,8,10" />
+        </Style>
         <Style Selector="Border.panel">
             <Setter Property="Background" Value="{DynamicResource RpPanel}" />
             <Setter Property="CornerRadius" Value="8" />
@@ -302,55 +329,117 @@
                     <Grid ColumnDefinitions="*,24,Auto">
                         <!-- The picked task's options, then what it takes along, then their options -->
                         <StackPanel Spacing="12">
-                        <!-- Plex Direct Play -->
-                        <StackPanel Spacing="6" IsVisible="{Binding IsPlexCheck}">
-                            <TextBlock Classes="label" Text="PLEX DIRECT PLAY" />
-                            <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                                       Text="Checks each file as it will be after the steps below: video, audio, container and subtitles. Video Plex can’t play (XviD/DivX, MPEG-2, VC-1, WMV, 10-bit H.264, AV1) is re-encoded with the NVIDIA encoder at about the original’s bitrate, so files keep their size and quality. Anything Plex would still transcode is listed under “Won’t direct play”, with the reason." />
-                            <WrapPanel Orientation="Horizontal">
-                                <CheckBox Content="Convert video Plex can’t play" IsChecked="{Binding ConvertVideo}" Margin="0,0,14,0"
-                                          ToolTip.Tip="Re-encodes with NVIDIA NVENC (the CPU when there is no NVIDIA card), at about the original video’s bitrate. Audio and subtitles are copied; the original goes to the recycle bin as usual." />
-                                <TextBlock Text="As" VerticalAlignment="Center" Margin="0,0,8,0" IsVisible="{Binding ConvertVideo}" />
-                                <ComboBox ItemsSource="{Binding VideoFormats}" SelectedIndex="{Binding VideoFormatIndex}" MinWidth="300" IsVisible="{Binding ConvertVideo}" />
-                            </WrapPanel>
-                            <WrapPanel Orientation="Horizontal">
-                                <CheckBox Content="Flag picture subtitles (PGS, VobSub)" IsChecked="{Binding FlagImageSubtitles}" Margin="0,0,18,0"
-                                          ToolTip.Tip="Plex burns picture subtitles into the video (a transcode) whenever they are shown." />
-                                <CheckBox Content="Flag styled ASS subtitles" IsChecked="{Binding FlagStyledSubtitles}"
-                                          ToolTip.Tip="Some players (TVs, browsers) make Plex burn styled subtitles in. Off by default: most anime has them, and the Windows and Mac apps show them as they are." />
-                            </WrapPanel>
-                        </StackPanel>
-                        <!-- Audio converter -->
-                        <StackPanel Spacing="6" IsVisible="{Binding IsAudio}">
-                            <TextBlock Classes="label" Text="AUDIO CONVERTER" />
-                            <WrapPanel Orientation="Horizontal">
-                                <TextBlock Text="Mode" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <ComboBox ItemsSource="{Binding AudioModes}" SelectedIndex="{Binding AudioModeIndex}" MinWidth="360" Margin="0,0,14,0" />
-                                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCustomAac}" Margin="0,0,14,0">
-                                    <NumericUpDown Value="{Binding AacKbps}" Minimum="32" Maximum="1536" Increment="32" FormatString="0" Width="130" />
-                                    <TextBlock Text="kb/s" VerticalAlignment="Center" />
-                                    <CheckBox Content="Stereo" IsChecked="{Binding ForceStereo}" />
+                        <!-- One row per kind of work, each with its on/off tick and a summary; click a row to see its options (one open at a time) -->
+                        <TextBlock Classes="label" Text="WHAT HAPPENS TO EACH FILE" Margin="0,0,0,4" ToolTip.Tip="{Binding TaskSummary}" />
+                        <StackPanel Spacing="0">
+
+                        <!-- Video -->
+                        <Border Classes="section" IsVisible="{Binding ShowVideoSection}">
+                            <StackPanel>
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <CheckBox IsChecked="{Binding ConvertVideo}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Convert video Plex can’t play" />
+                                    <Button Grid.Column="1" Classes="sectionhead" Command="{Binding ToggleSectionCommand}" CommandParameter="video">
+                                        <Grid ColumnDefinitions="96,*,Auto">
+                                            <TextBlock Text="Video" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Classes="muted" Text="{Binding VideoSummary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Classes="chevron" Text="▾" IsVisible="{Binding VideoOpen}" />
+                                            <TextBlock Grid.Column="2" Classes="chevron" Text="▸" IsVisible="{Binding !VideoOpen}" />
+                                        </Grid>
+                                    </Button>
+                                </Grid>
+                                <StackPanel Classes="sectionbody" IsVisible="{Binding VideoOpen}">
+                                    <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                                               Text="Video Plex can’t play (XviD/DivX, MPEG-2, VC-1, WMV, 10-bit H.264, AV1) is re-encoded with the NVIDIA encoder at about the original’s bitrate, so files keep their size and quality. Audio and subtitles are copied. H.264 and H.265 video is never touched." />
+                                    <StackPanel Orientation="Horizontal" Spacing="8" IsEnabled="{Binding ConvertVideo}">
+                                        <TextBlock Text="Convert to" VerticalAlignment="Center" />
+                                        <ComboBox ItemsSource="{Binding VideoFormats}" SelectedIndex="{Binding VideoFormatIndex}" MinWidth="300" />
+                                    </StackPanel>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCustomAc3}" Margin="0,0,14,0">
-                                    <NumericUpDown Value="{Binding Ac3Kbps}" Minimum="32" Maximum="640" Increment="32" FormatString="0" Width="130" />
-                                    <TextBlock Text="kb/s (AC3 tops out at 640)" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Audio -->
+                        <Border Classes="section" IsVisible="{Binding ShowAudioSection}">
+                            <StackPanel>
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <CheckBox IsChecked="{Binding AudioOn}" IsEnabled="{Binding AudioCanTurnOff}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Run the audio converter on each file" />
+                                    <Button Grid.Column="1" Classes="sectionhead" Command="{Binding ToggleSectionCommand}" CommandParameter="audio">
+                                        <Grid ColumnDefinitions="96,*,Auto">
+                                            <TextBlock Text="Audio" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Classes="muted" Text="{Binding AudioSummary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Classes="chevron" Text="▾" IsVisible="{Binding AudioOpen}" />
+                                            <TextBlock Grid.Column="2" Classes="chevron" Text="▸" IsVisible="{Binding !AudioOpen}" />
+                                        </Grid>
+                                    </Button>
+                                </Grid>
+                                <StackPanel Classes="sectionbody" IsVisible="{Binding AudioOpen}">
+                                    <StackPanel Spacing="6" IsEnabled="{Binding AudioOn}">
+                                        <WrapPanel Orientation="Horizontal">
+                                            <TextBlock Text="Mode" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <ComboBox ItemsSource="{Binding AudioModes}" SelectedIndex="{Binding AudioModeIndex}" MinWidth="360" MaxWidth="620" Margin="0,0,14,0" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCustomAac}" Margin="0,0,14,0">
+                                                <NumericUpDown Value="{Binding AacKbps}" Minimum="32" Maximum="1536" Increment="32" FormatString="0" Width="130" />
+                                                <TextBlock Text="kb/s" VerticalAlignment="Center" />
+                                                <CheckBox Content="Stereo" IsChecked="{Binding ForceStereo}" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCustomAc3}" Margin="0,0,14,0">
+                                                <NumericUpDown Value="{Binding Ac3Kbps}" Minimum="32" Maximum="640" Increment="32" FormatString="0" Width="130" />
+                                                <TextBlock Text="kb/s (AC3 tops out at 640)" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </WrapPanel>
+                                        <CheckBox Content="Copy tracks that are already in the target format (no second encode)" IsChecked="{Binding SkipCompatible}" />
+                                    </StackPanel>
                                 </StackPanel>
-                            </WrapPanel>
-                            <CheckBox Content="Copy tracks that are already in the target format (no second encode)" IsChecked="{Binding SkipCompatible}" />
-                        </StackPanel>
-                        <!-- Tasks the picked one can run afterwards on each file -->
-                        <ItemsControl ItemsSource="{Binding SelectedTask.AddOns}" IsVisible="{Binding SelectedTask.HasAddOns}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:AddOnChoice">
-                                    <CheckBox IsChecked="{Binding IsOn}" ToolTip.Tip="{Binding Hint}">
-                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
-                                    </CheckBox>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <!-- Light cleaner -->
-                        <StackPanel Spacing="6" IsVisible="{Binding IsCleaner}">
-                            <TextBlock Classes="label" Text="{Binding CleanerHeading}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Subtitles -->
+                        <Border Classes="section" IsVisible="{Binding ShowSubtitlesSection}">
+                            <StackPanel>
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <CheckBox IsChecked="{Binding SubtitlesOn}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Do something about picture subtitles" />
+                                    <Button Grid.Column="1" Classes="sectionhead" Command="{Binding ToggleSectionCommand}" CommandParameter="subtitles">
+                                        <Grid ColumnDefinitions="96,*,Auto">
+                                            <TextBlock Text="Subtitles" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Classes="muted" Text="{Binding SubtitlesSummary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Classes="chevron" Text="▾" IsVisible="{Binding SubtitlesOpen}" />
+                                            <TextBlock Grid.Column="2" Classes="chevron" Text="▸" IsVisible="{Binding !SubtitlesOpen}" />
+                                        </Grid>
+                                    </Button>
+                                </Grid>
+                                <StackPanel Classes="sectionbody" IsVisible="{Binding SubtitlesOpen}">
+                                    <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                                               Text="PGS and VobSub subtitles are pictures: while one is on, Plex burns it into the video (a transcode). Off, they cost nothing. Players only turn them on by themselves when they are marked default or forced." />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="Picture subtitles" VerticalAlignment="Center" />
+                                        <ComboBox ItemsSource="{Binding PictureSubtitleModes}" SelectedIndex="{Binding PictureSubtitleIndex}" MinWidth="420" />
+                                    </StackPanel>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <CheckBox Content="Flag picture subtitles that are on by default or forced" IsChecked="{Binding FlagImageSubtitles}" Margin="0,0,18,0"
+                                                  ToolTip.Tip="Listed under “Won’t direct play”: a player may turn them on by itself, and then Plex burns them in." />
+                                        <CheckBox Content="Flag styled ASS subtitles" IsChecked="{Binding FlagStyledSubtitles}"
+                                                  ToolTip.Tip="Some players (TVs, browsers) make Plex burn styled subtitles in. Off by default: most anime has them, and the Windows and Mac apps show them as they are." />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Cleaner -->
+                        <Border Classes="section last" IsVisible="{Binding ShowCleanerSection}">
+                            <StackPanel>
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <CheckBox IsChecked="{Binding CleanerOn}" IsEnabled="{Binding CleanerCanTurnOff}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Run the light cleaner on each file" />
+                                    <Button Grid.Column="1" Classes="sectionhead" Command="{Binding ToggleSectionCommand}" CommandParameter="cleaner">
+                                        <Grid ColumnDefinitions="96,*,Auto">
+                                            <TextBlock Text="Cleaner" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Classes="muted" Text="{Binding CleanerSummary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Classes="chevron" Text="▾" IsVisible="{Binding CleanerOpen}" />
+                                            <TextBlock Grid.Column="2" Classes="chevron" Text="▸" IsVisible="{Binding !CleanerOpen}" />
+                                        </Grid>
+                                    </Button>
+                                </Grid>
+                                <StackPanel Classes="sectionbody" IsVisible="{Binding CleanerOpen}">
+                                <StackPanel Spacing="6" IsEnabled="{Binding CleanerOn}">
                             <WrapPanel Orientation="Horizontal">
                                 <TextBlock Text="Keep audio in" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <DropDownButton MinWidth="150" Margin="0,0,18,4" HorizontalContentAlignment="Left" IsEnabled="{Binding CleanRemoveAudio}"
@@ -406,6 +495,10 @@
                             </WrapPanel>
                             <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
                                        Text="Video is never re-encoded. Subtitle formats and embedded fonts stay as they are. Files that only need new labels, titles or tags are edited in place, without copying." />
+                                </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                         </StackPanel>
                         </StackPanel>
                         <Border Grid.Column="1" Width="1" Background="{DynamicResource RpBorder}" HorizontalAlignment="Center" />

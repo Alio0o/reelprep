@@ -159,7 +159,7 @@ public sealed class TaskChain
         // The Plex check looks at the file as it will be once every step is done: audio the converter fixes, or
         // subtitles the cleaner removes, are no reason to flag it.
         var issues = new List<string>();
-        if (Steps[0].Task is PlexCheckTask && Steps[0].Options is PlexCheckOptions pco && sources[0] is { } src && stages[0].Action is FileAction.NoChange or FileAction.Rewrite)
+        if (Steps[0].Task is PlexCheckTask && Steps[0].Options is PlexCheckOptions pco && sources[0] is { } src && stages[0].Action is not (FileAction.Failed or FileAction.NotHandled))
         {
             var final = src;
             foreach (var s in stages) final = PlanEffects.Apply(final, s);
@@ -275,6 +275,7 @@ public static class PlanEffects
                 }
                 if (c.NewName != null) n = n with { Name = c.NewName.Length == 0 ? null : c.NewName };
                 if (c.NewLanguage != null) n = n with { Language = c.NewLanguage, LanguageIetf = null };
+                if (c.ClearDefault) n = n with { Default = false };
             }
             counts.TryGetValue(n.Type, out int k);
             counts[n.Type] = k + 1;

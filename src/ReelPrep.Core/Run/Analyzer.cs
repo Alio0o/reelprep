@@ -62,6 +62,52 @@ public static class Analyzer
         result.Plans.AddRange(plans.Select(p => p!));
         return result;
     }
+
+    /// <summary>
+    /// Plans the files of an earlier analysis for another chain (a task ticked or unticked) without reading any file:
+    /// each step's probe comes from the earlier plans or what ReelPrep saved on this PC. Null when some file was never
+    /// read the way a new step needs, so it has to be analyzed after all.
+    /// </summary>
+    public static AnalyzeResult? Rechain(AnalyzeResult earlier, IEnumerable<FilePlan> plans, TaskChain from, TaskChain to)
+    {
+        var result = new AnalyzeResult { Root = earlier.Root, Scan = earlier.Scan };
+        foreach (var p in plans)
+        {
+            var known = new Dictionary<string, MediaInfo>();
+            if (p.IsChain)
+            {
+                for (int i = 0; i < p.StageSources.Count && i < from.Steps.Count; i++)
+                    if (p.StageSources[i] is { } s) known[from.Steps[i].Task.Id] = s;
+            }
+            else if (p.Info != null) known[from.First.Id] = p.Info;
+            var modified = known.Values.Select(i => i.ModifiedUtc).FirstOrDefault();
+
+            if (known.Count == 0)
+            {
+                // Never read (skipped or unreadable): still so when no new step reads that kind of file.
+                if (p.Action == FileAction.Failed) { result.Plans.Add(TaskHelpers.Failed(p.Path, to.Id, p.Why, p.Size)); continue; }
+                if (to.Steps.Any(s => s.Task.Handles(Path.GetExtension(p.Path)))) return null;
+                result.Plans.Add(TaskHelpers.NotHandled(p.Path, to.Id, $"{Path.GetExtension(p.Path).TrimStart('.').ToUpperInvariant()} files aren't handled by the {TaskChain.InProse(to.First.Name)}", p.Size));
+                continue;
+            }
+            var sources = new MediaInfo?[to.Steps.Count];
+            for (int i = 0; i < to.Steps.Count; i++)
+            {
+                var id = to.Steps[i].Task.Id;
+                sources[i] = known.GetValueOrDefault(id) ?? ProbeCache.For(id).Peek(p.Path, p.Size, modified);
+                if (sources[i] == null) return null;
+            }
+            if (to.IsSingle)
+            {
+                var task = to.First;
+                result.Plans.Add(task.Handles(Path.GetExtension(p.Path))
+                    ? task.Plan(sources[0]!, to.Steps[0].Options)
+                    : TaskHelpers.NotHandled(p.Path, task.Id, $"{Path.GetExtension(p.Path).TrimStart('.').ToUpperInvariant()} files aren't handled by the {TaskChain.InProse(task.Name)}", p.Size));
+            }
+            else result.Plans.Add(to.Plan(p.Path, p.Size, sources, null));
+        }
+        return result;
+    }
 }
 
 /// <summary>
@@ -191,6 +237,10 @@ public sealed class ProbeCache
     }
 
     public void Forget(string path) => _items.TryRemove(path, out _);
+
+    /// <summary>What was saved for the file, when it was the same size and age then (no file is looked at).</summary>
+    public MediaInfo? Peek(string path, long size, DateTime modifiedUtc) =>
+        Enabled && _items.TryGetValue(path, out var e) && e.Info.Size == size && (modifiedUtc == default || e.Info.ModifiedUtc == modifiedUtc) ? e.Info : null;
 
     /// <summary>Removes what wasn't seen for <see cref="ForgetAfterDays"/> days (or before <paramref name="now"/> minus that), then writes the file.</summary>
     public void Save(DateTime? now = null)

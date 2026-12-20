@@ -20,8 +20,15 @@ and only then put in its place. When a file only needs new labels, it isn't copi
     play directly and cleans the tracks. Their options are the same as when they run on their own.
   - Then checks each file as it will be after those steps and lists the ones Plex would still transcode under
     **Won't direct play**, with the reason: old video (MPEG-2, VC-1, XviD/DivX, WMV), 10-bit H.264, AV1, video bigger
-    than 4K, AVI and other containers, audio left unconverted, and picture subtitles (PGS, VobSub), which Plex burns
-    into the video when shown. Styled ASS subtitles can be flagged too (off by default).
+    than 4K, AVI and other containers, audio left unconverted, and picture subtitles (PGS, VobSub) that turn on by
+    themselves (default or forced), which Plex burns into the video. Styled ASS subtitles can be flagged too (off by
+    default).
+  - **Picture subtitles** (PGS, VobSub) only cost a transcode while they're on. By default ReelPrep keeps them but
+    clears their "default" mark, a quick header edit, so players don't turn them on by themselves. It can instead
+    remove them where a text subtitle in the same language is there, or remove them all (both write the file again).
+  - The options come in four rows, **Video**, **Audio**, **Subtitles** and **Cleaner**, each with an on/off tick and a
+    one-line summary; click a row to open its options. Ticking a step on or off plans the analyzed folder again from
+    what was already read, without reading the files again.
   - **Converts video Plex can't play** (on by default): XviD/DivX, MPEG-2, VC-1, WMV, 10-bit H.264, AV1 and other old
     formats are re-encoded to H.264 (or H.265, a setting) with the NVIDIA encoder, NVENC, or the CPU's when there's
     no NVIDIA card. The bitrate matches the original video's, so files keep about their size, and the picture its

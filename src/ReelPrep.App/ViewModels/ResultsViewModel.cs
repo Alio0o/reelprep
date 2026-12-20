@@ -17,6 +17,7 @@ public sealed partial class ResultsViewModel : ObservableObject
     public ResultsViewModel(AnalyzeResult result, TaskChain chain)
     {
         Chain = chain;
+        Source = result;
         RootPath = result.Root;
         _root = new FolderRow(this, null, System.IO.Path.GetFileName(result.Root), result.Root);
         _building = true;
@@ -29,6 +30,8 @@ public sealed partial class ResultsViewModel : ObservableObject
 
     /// <summary>The task, or tasks in order, these results were analyzed for.</summary>
     public TaskChain Chain { get; }
+    /// <summary>The analysis these results came from (its plans are the files as Analyze planned them).</summary>
+    public AnalyzeResult Source { get; }
     public string RootPath { get; }
     public ObservableCollection<ResultRow> Rows { get; } = [];
     public IEnumerable<FileRow> Files => _root.AllFiles;

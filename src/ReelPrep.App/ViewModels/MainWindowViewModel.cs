@@ -202,10 +202,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Settings.TaskId = SelectedTask.Task.Id;
         foreach (var c in Tasks.Where(c => c.HasAddOns)) Settings.AddOns[c.Task.Id] = c.AddOns.Where(a => a.IsOn).Select(a => a.Card.Task.Id).ToList();
         Settings.Save();
-        // Other tasks read and plan differently: the old results don't apply.
-        if (Results != null && Results.Chain.Id != Chain.Id) Results = null;
-        if (Results == null) BringBackAnalysis();
+        // Other tasks plan differently: the files are planned again from what was read before (no file is read), or,
+        // when a new step needs something never read, analyzed again (only new or changed files are read then).
+        if (Results != null && Results.Chain.Id != Chain.Id)
+        {
+            var old = Results;
+            Results = null;
+            if (!IsBusy && !old.IsRunningOrRan) _ = RechainAsync(old);
+            else BringBackAnalysis();
+        }
+        else if (Results == null) BringBackAnalysis();
         Notify(nameof(IsCleaner), nameof(IsAudio), nameof(IsPlexCheck), nameof(IsChain), nameof(ChainName), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary), nameof(CleanerHeading));
+        NotifySections();
+    }
+
+    /// <summary>Plans the earlier results for the new chain from what was read before; analyzes when that isn't enough.</summary>
+    private async Task RechainAsync(ResultsViewModel old)
+    {
+        var chain = Chain;
+        IsAnalyzing = true;
+        AnalyzeResult? again = null;
+        try { again = await Task.Run(() => Analyzer.Rechain(old.Source, old.Files.Select(f => f.Plan).ToList(), old.Chain, chain)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { CrashLog.Write(ex); }
+        finally { IsAnalyzing = false; }
+        if (chain.Id != Chain.Id || Results != null) return; // changed again meanwhile
+        if (again == null) { BringBackAnalysis(); return; }
+        Results = new ResultsViewModel(again, chain);
+        Log($"Planned {Format.Plural(again.Plans.Count, "video")} again for the {chain.ProseName}, from what was read before (no files read). {SummaryText}");
     }
 
     private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanRun), nameof(HasRunKept), nameof(RunKeptText));
@@ -345,8 +368,119 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool ConvertVideo
     {
         get => PlexCheck.ConvertVideo;
-        set { PlexCheck.ConvertVideo = value; OptionsChanged(); }
+        set { PlexCheck.ConvertVideo = value; OptionsChanged(); if (value) OpenSection = "video"; }
     }
+
+    public IReadOnlyList<string> PictureSubtitleModes { get; } =
+    [
+        "Leave them as they are",
+        "Keep them, but not on by default (a quick header edit)",
+        "Remove them where a text subtitle in that language is there",
+        "Remove them all (writes the file again)",
+    ];
+
+    public int PictureSubtitleIndex
+    {
+        get => (int)PlexCheck.PictureSubtitles;
+        set { PlexCheck.PictureSubtitles = (PictureSubtitles)Math.Clamp(value, 0, 3); OptionsChanged(); Notify(nameof(PictureSubtitleIndex), nameof(SubtitlesOn)); }
+    }
+
+    // ---------- option sections: Video, Audio, Subtitles, Cleaner (one open at a time) ----------
+
+    /// <summary>"video", "audio", "subtitles", "cleaner", or null (all closed).</summary>
+    [ObservableProperty] public partial string? OpenSection { get; set; }
+
+    partial void OnOpenSectionChanged(string? value) => Notify(nameof(VideoOpen), nameof(AudioOpen), nameof(SubtitlesOpen), nameof(CleanerOpen));
+
+    public bool VideoOpen => OpenSection == "video";
+    public bool AudioOpen => OpenSection == "audio";
+    public bool SubtitlesOpen => OpenSection == "subtitles";
+    public bool CleanerOpen => OpenSection == "cleaner";
+
+    [RelayCommand]
+    private void ToggleSection(string name) => OpenSection = OpenSection == name ? null : name;
+
+    private AddOnChoice? AddOnFor<T>() => SelectedTask.AddOns.FirstOrDefault(a => a.Card.Task is T);
+
+    public bool ShowVideoSection => SelectedTask.IsPlex;
+    public bool ShowSubtitlesSection => SelectedTask.IsPlex;
+    public bool ShowAudioSection => SelectedTask.IsAudio || AddOnFor<AudioConverterTask>() != null;
+    public bool ShowCleanerSection => SelectedTask.IsCleaner || AddOnFor<LightCleanerTask>() != null;
+    /// <summary>The picked task itself is always on; a task it takes along can be ticked off.</summary>
+    public bool AudioCanTurnOff => !SelectedTask.IsAudio;
+    public bool CleanerCanTurnOff => !SelectedTask.IsCleaner;
+
+    public bool AudioOn
+    {
+        get => SelectedTask.IsAudio || AddOnFor<AudioConverterTask>()?.IsOn == true;
+        set { if (AddOnFor<AudioConverterTask>() is { } a) { a.IsOn = value; if (value) OpenSection = "audio"; } }
+    }
+
+    public bool CleanerOn
+    {
+        get => SelectedTask.IsCleaner || AddOnFor<LightCleanerTask>()?.IsOn == true;
+        set { if (AddOnFor<LightCleanerTask>() is { } a) { a.IsOn = value; if (value) OpenSection = "cleaner"; } }
+    }
+
+    public bool SubtitlesOn
+    {
+        get => PlexCheck.PictureSubtitles != PictureSubtitles.Leave;
+        set
+        {
+            if (value == SubtitlesOn) return;
+            PictureSubtitleIndex = value ? (int)PictureSubtitles.NotDefault : (int)PictureSubtitles.Leave;
+            if (value) OpenSection = "subtitles";
+        }
+    }
+
+    public string VideoSummary => PlexCheck.ConvertVideo
+        ? $"XviD/DivX, MPEG-2, VC-1, WMV, 10-bit H.264 and AV1 → {VideoEncode.FormatName(PlexCheck.VideoFormat)} (NVIDIA, same bitrate)"
+        : "Off: video Plex can’t play is only listed";
+    public string AudioSummary => !AudioOn ? "Off: audio is left as it is" : Audio.Mode switch
+    {
+        AudioMode.SmartPlex => "Opus, DTS, TrueHD, FLAC… → AAC 256k stereo or AC3 640k 5.1; AAC, AC3, E-AC3, MP3 kept",
+        AudioMode.CustomAac => $"Everything → AAC {Audio.AacKbps}k{(Audio.ForceStereo ? " stereo" : "")}",
+        AudioMode.CustomAc3 => $"Everything → AC3 {Audio.Ac3Kbps}k",
+        _ => AudioModes[Math.Clamp(AudioModeIndex, 0, AudioModes.Count - 1)],
+    };
+    public string SubtitlesSummary
+    {
+        get
+        {
+            var s = "Picture subtitles (PGS, VobSub): " + PlexCheck.PictureSubtitles switch
+            {
+                PictureSubtitles.NotDefault => "kept, not on by default",
+                PictureSubtitles.RemoveIfText => "removed where there's a text one",
+                PictureSubtitles.Remove => "removed",
+                _ => "left as they are",
+            };
+            var flags = new List<string>();
+            if (FlagImageSubtitles) flags.Add("those on by default");
+            if (FlagStyledSubtitles) flags.Add("styled ASS");
+            return s + (flags.Count > 0 ? " · flags " + string.Join(" and ", flags) : "");
+        }
+    }
+    public string CleanerSummary
+    {
+        get
+        {
+            if (!CleanerOn) return "Off: tracks, titles and tags are left as they are";
+            var parts = new List<string>();
+            parts.Add(Cleaner.RemoveOtherAudio ? $"keeps {AudioLanguagesText} audio" : "keeps all audio");
+            parts.Add(Cleaner.RemoveOtherSubtitles ? $"{SubtitleLanguagesText} subtitles" : "all subtitles");
+            var tidy = new List<string>();
+            if (Cleaner.TidyTrackNames) tidy.Add("track names");
+            if (Cleaner.SetTitle) tidy.Add("title");
+            if (Cleaner.RemoveTags) tidy.Add("tags");
+            if (tidy.Count > 0) parts.Add("tidies " + string.Join(", ", tidy));
+            var s = string.Join("; ", parts);
+            return char.ToUpperInvariant(s[0]) + s[1..];
+        }
+    }
+
+    private void NotifySections() => Notify(nameof(ShowVideoSection), nameof(ShowSubtitlesSection), nameof(ShowAudioSection), nameof(ShowCleanerSection),
+        nameof(AudioCanTurnOff), nameof(CleanerCanTurnOff), nameof(AudioOn), nameof(CleanerOn), nameof(SubtitlesOn), nameof(ConvertVideo),
+        nameof(VideoSummary), nameof(AudioSummary), nameof(SubtitlesSummary), nameof(CleanerSummary));
 
     public IReadOnlyList<string> VideoFormats { get; } = ["H.264 (plays everywhere, browsers too)", "H.265 (smaller; some browsers transcode it)"];
 
@@ -368,6 +502,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Settings.Cleaner = Cleaner.Clone();
         Settings.Audio = Audio.Clone();
         Settings.Save();
+        NotifySections();
         if (Results != null && !IsBusy && !Results.IsRunningOrRan) Results.ReplanAll();
     }
 

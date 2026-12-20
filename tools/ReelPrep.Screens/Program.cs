@@ -59,7 +59,7 @@ internal static class Program
         vm.Activity.Clear(); // the tool lines show where they are installed on this PC
 
         // 0. Empty state.
-        vm.ChooseTasks(typeof(LightCleanerTask));
+        Choose(vm, typeof(LightCleanerTask));
         Save(window, outDir, "0-start");
 
         // 1. Cleaner analyzed, a file selected and opened to its tracks.
@@ -77,7 +77,7 @@ internal static class Program
         Save(window, outDir, "2-track-choice");
 
         // 3. Audio converter analyzed.
-        vm.ChooseTasks(typeof(AudioConverterTask));
+        Choose(vm, typeof(AudioConverterTask));
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         var audio = vm.Results!;
         var surround = audio.Files.FirstOrDefault(f => f.Name.StartsWith("Surround Mix"));
@@ -89,7 +89,7 @@ internal static class Program
         Save(window, outDir, "3-audio-analyzed");
 
         // 4. Cleaner running: caught while a file is being written.
-        vm.ChooseTasks(typeof(LightCleanerTask));
+        Choose(vm, typeof(LightCleanerTask));
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         vm.Results!.Filter = ResultFilter.Changes;
         vm.Results.ExpandAllCommand.Execute(null);
@@ -113,7 +113,7 @@ internal static class Program
         var media2 = Path.Join(outDir, "demo-media-chain");
         if (Directory.Exists(media2)) DeleteTree(media2);
         CopyTree(Path.GetFullPath(args[1]), media2);
-        vm.ChooseTasks(typeof(AudioConverterTask), typeof(LightCleanerTask));
+        Choose(vm, typeof(AudioConverterTask), typeof(LightCleanerTask));
         vm.UseFolder(media2);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         var chain = vm.Results!;
@@ -142,7 +142,7 @@ internal static class Program
         var media3 = Path.Join(outDir, "demo-media-plex");
         if (Directory.Exists(media3)) DeleteTree(media3);
         CopyTree(Path.GetFullPath(args[1]), media3);
-        vm.ChooseTasks(typeof(PlexCheckTask), typeof(AudioConverterTask), typeof(LightCleanerTask));
+        Choose(vm, typeof(PlexCheckTask), typeof(AudioConverterTask), typeof(LightCleanerTask));
         vm.UseFolder(media3);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         var plex = vm.Results!;
@@ -151,6 +151,11 @@ internal static class Program
         Save(window, outDir, "12-plex-analyzed");
         plex.Filter = ResultFilter.All;
         Save(window, outDir, "13-plex-all");
+        vm.OpenSection = "subtitles";
+        Save(window, outDir, "15-plex-subtitles");
+        vm.OpenSection = "cleaner";
+        Save(window, outDir, "16-plex-cleaner");
+        vm.OpenSection = null;
 
         // 6. Dialogs.
         var tools = new ToolsWindow(new ToolsViewModel(vm.Tools, vm.Settings)) { Width = 720, Height = 600 };
@@ -208,6 +213,14 @@ internal static class Program
         }
         catch (Exception ex) { Console.WriteLine("  FAILED: " + ex); }
         return 0;
+    }
+
+    /// <summary>Picks tasks, then lets the earlier results be planned again for them (or the folder analyzed again).</summary>
+    private static void Choose(MainWindowViewModel vm, params Type[] order)
+    {
+        vm.ChooseTasks(order);
+        do { Dispatcher.UIThread.RunJobs(); Thread.Sleep(15); } while (vm.IsBusy);
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void Wait(Task task)

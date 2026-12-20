@@ -6,15 +6,29 @@ namespace ReelPrep.Core.Tasks;
 /// <summary>What converted video is encoded as.</summary>
 public enum VideoFormat { H264, Hevc }
 
+/// <summary>What happens to picture subtitles (PGS, VobSub): Plex burns them into the video (a transcode) while they're on.</summary>
+public enum PictureSubtitles
+{
+    /// <summary>Left as they are.</summary>
+    Leave,
+    /// <summary>Kept, but no longer on by default, so players don't turn them on by themselves (a header edit, MKV only).</summary>
+    NotDefault,
+    /// <summary>Removed when a text subtitle in the same language is there; otherwise kept, not on by default.</summary>
+    RemoveIfText,
+    /// <summary>Removed (the file is written again).</summary>
+    Remove,
+}
+
 public sealed class PlexCheckOptions
 {
-    /// <summary>Flag PGS and VobSub subtitles: they are pictures, so Plex burns them into the video (a transcode) when shown.</summary>
+    /// <summary>Flag PGS and VobSub subtitles that turn on by themselves (default or forced): they are pictures, so Plex burns them into the video (a transcode) while shown.</summary>
     public bool FlagImageSubtitles { get; set; } = true;
     /// <summary>Flag styled (ASS/SSA) subtitles: some players (TVs, browsers) make Plex burn them in.</summary>
     public bool FlagStyledSubtitles { get; set; }
     /// <summary>Re-encode video Plex can't play (XviD/DivX, MPEG-2, VC-1, WMV, 10-bit H.264, AV1…) with the NVIDIA encoder.</summary>
     public bool ConvertVideo { get; set; } = true;
     public VideoFormat VideoFormat { get; set; } = VideoFormat.H264;
+    public PictureSubtitles PictureSubtitles { get; set; } = PictureSubtitles.NotDefault;
 
     public PlexCheckOptions Clone() => (PlexCheckOptions)MemberwiseClone();
 }
@@ -30,7 +44,7 @@ public sealed class PlexCheckTask : IMediaTask
     public string Name => "Plex Direct Play";
     public string Description => "Makes files play in Plex without transcoding: converts video and audio that won't, cleans tracks, and flags anything left.";
     public IReadOnlyList<ToolId> AnalyzeTools => [ToolId.Ffprobe];
-    public IReadOnlyList<ToolId> RunTools => [ToolId.Ffmpeg, ToolId.Mkvpropedit];
+    public IReadOnlyList<ToolId> RunTools => [ToolId.Ffmpeg, ToolId.Mkvmerge, ToolId.Mkvpropedit];
 
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -66,8 +80,21 @@ public sealed class PlexCheckTask : IMediaTask
                 });
             }
 
+        changes.AddRange(SubtitleChanges(info, o, overrides));
+
         var converting = changes.Where(c => c.Action == TrackAction.Convert).ToList();
-        if (converting.Count == 0)
+        var dropping = changes.Where(c => c.Action == TrackAction.Drop).ToList();
+        var unsetting = changes.Where(c => c.ClearDefault).ToList();
+        if (converting.Count == 0 && dropping.Count == 0 && unsetting.Count > 0)
+        {
+            var edit = new FilePlan
+            {
+                Path = info.Path, TaskId = Id, Info = info, Action = FileAction.InPlace, OutputPath = info.Path, Size = info.Size, EstimatedSize = info.Size,
+                Why = SubtitleWhy(dropping, unsetting) is var w ? char.ToUpperInvariant(w[0]) + w[1..] : "", Tracks = changes,
+            };
+            return With(edit, PlexRules.Issues(PlanEffects.Apply(info, edit), o));
+        }
+        if (converting.Count == 0 && dropping.Count == 0)
         {
             var issues = PlexRules.Issues(info, o);
             return new FilePlan
@@ -87,19 +114,64 @@ public sealed class PlexCheckTask : IMediaTask
             if (before == 0) before = VideoEncode.SourceKbps(c.Track, info) * 1000L / 8 * (long)info.DurationSeconds;
             size += c.TargetKbps * 1000L / 8 * (long)info.DurationSeconds - before;
         }
-        var first = converting[0];
-        var why = $"{VideoEncode.Reason(first.Track)}: convert to {VideoEncode.FormatName(o.VideoFormat)} at {first.TargetKbps:N0} kb/s";
+        foreach (var c in dropping) size -= TaskHelpers.Bytes(c.Track, info.DurationSeconds);
+        var first = converting.FirstOrDefault();
+        var parts = new List<string>();
+        if (first != null) parts.Add($"{VideoEncode.Reason(first.Track)}: convert to {VideoEncode.FormatName(o.VideoFormat)} at {first.TargetKbps:N0} kb/s");
+        if (dropping.Count + unsetting.Count > 0) parts.Add(SubtitleWhy(dropping, unsetting));
+        var why = string.Join("; ", parts);
+        why = char.ToUpperInvariant(why[0]) + why[1..];
         var plan = new FilePlan
         {
             Path = info.Path, TaskId = Id, Info = info, Action = FileAction.Rewrite, OutputPath = output, Size = info.Size,
             EstimatedSize = Math.Max(size, info.Size / 4), Why = why, Tracks = changes,
-            Notes = VideoEncode.SourceKbpsKnown(first.Track) ? [] : ["The video's bitrate isn't stored in the file; it was worked out from the file's size."],
+            Notes = first == null || VideoEncode.SourceKbpsKnown(first.Track) ? [] : ["The video's bitrate isn't stored in the file; it was worked out from the file's size."],
         };
-        return new FilePlan
+        return With(plan, PlexRules.Issues(PlanEffects.Apply(info, plan), o));
+    }
+
+    private static FilePlan With(FilePlan p, List<string> issues) => new()
+    {
+        Path = p.Path, TaskId = p.TaskId, Info = p.Info, Action = p.Action, OutputPath = p.OutputPath, Size = p.Size, EstimatedSize = p.EstimatedSize,
+        Why = p.Why, Tracks = p.Tracks, Notes = p.Notes, PlexIssues = issues,
+    };
+
+    private static string SubtitleWhy(List<TrackChange> dropping, List<TrackChange> unsetting)
+    {
+        var parts = new List<string>();
+        if (dropping.Count > 0) parts.Add($"remove {Plural(dropping.Count, "picture subtitle")}");
+        if (unsetting.Count > 0) parts.Add($"{(unsetting.Count == 1 ? "a picture subtitle stops" : $"{unsetting.Count} picture subtitles stop")} being on by default");
+        return string.Join(", ", parts);
+    }
+
+    private static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}s";
+
+    /// <summary>What happens to the file's picture subtitles (<see cref="PlexCheckOptions.PictureSubtitles"/>).</summary>
+    private static IEnumerable<TrackChange> SubtitleChanges(MediaInfo info, PlexCheckOptions o, IReadOnlyDictionary<int, TrackAction>? overrides)
+    {
+        if (o.PictureSubtitles == PictureSubtitles.Leave) yield break;
+        var subs = info.Subtitles.ToList();
+        foreach (var s in subs)
         {
-            Path = plan.Path, TaskId = Id, Info = info, Action = plan.Action, OutputPath = output, Size = plan.Size, EstimatedSize = plan.EstimatedSize,
-            Why = why, Tracks = changes, Notes = plan.Notes, PlexIssues = PlexRules.Issues(PlanEffects.Apply(info, plan), o),
-        };
+            if (!PlexRules.IsPicture(s)) continue;
+            var lang = Language.Identify(s);
+            bool twin = lang.Known && subs.Any(t => t != s && !PlexRules.IsPicture(t) && Language.Identify(t).Code == lang.Code);
+            bool drop = o.PictureSubtitles == PictureSubtitles.Remove || (o.PictureSubtitles == PictureSubtitles.RemoveIfText && twin);
+            // Only an MKV's header can be edited; a default flag elsewhere stays.
+            bool unset = !drop && s.Default && info.IsMatroska;
+            if (!drop && !unset) continue;
+            var rec = drop ? TrackAction.Drop : TrackAction.Keep;
+            var action = overrides != null && overrides.TryGetValue(s.Id, out var ov) ? ov : rec;
+            var name = $"{Codecs.Friendly(s.Codec)} picture subtitles";
+            var why = drop
+                ? (twin ? $"{name}: Plex burns them into the video while on; the {lang.Label} text subtitle is kept instead" : $"{name}: Plex burns them into the video while on")
+                : $"{name}, on by default: kept, but players won't turn them on by themselves";
+            yield return new TrackChange
+            {
+                Track = s, Action = action, Recommended = rec, Choices = [TrackAction.Keep, TrackAction.Drop], Why = why, Language = lang,
+                ClearDefault = action == TrackAction.Keep && s.Default && info.IsMatroska && action == rec,
+            };
+        }
     }
 
     /// <summary>MP4 stays MP4, as with the light cleaner; anything else becomes MKV.</summary>
@@ -112,6 +184,27 @@ public sealed class PlexCheckTask : IMediaTask
         var info = plan.Info!;
         bool mp4 = KeepsMp4(info);
         var steps = new List<ToolStep>();
+        if (plan.Action == FileAction.InPlace)
+        {
+            // MKV header edit: the nth track, as ffprobe numbers the streams of an MKV (tracks first, in file order).
+            var e = new List<string> { target };
+            foreach (var c in plan.Tracks.Where(c => c.ClearDefault))
+                e.AddRange(["--edit", $"track:{c.Track.Id + 1}", "--set", "flag-default=0"]);
+            return [new ToolStep(ToolId.Mkvpropedit, e, ProgressKind.None)];
+        }
+        bool converts = plan.Tracks.Any(c => c.Track.Type == TrackType.Video && c.Action == TrackAction.Convert);
+        if (!converts && info.IsMatroska && !mp4)
+        {
+            // Only subtitles go: mkvmerge copies everything else exactly as it is (much like the light cleaner).
+            var m = new List<string> { "--gui-mode", "-o", target, "--disable-track-statistics-tags" };
+            var subs = plan.Tracks.Where(c => c.Track.Type == TrackType.Subtitle).ToList();
+            var keep = info.Subtitles.Where(s => !subs.Any(c => c.Track.Id == s.Id && c.Action == TrackAction.Drop)).Select(s => s.Id.ToString()).ToList();
+            if (keep.Count == 0) m.Add("--no-subtitles");
+            else m.AddRange(["--subtitle-tracks", string.Join(",", keep)]);
+            foreach (var c in subs.Where(c => c.ClearDefault)) m.AddRange(["--default-track-flag", $"{c.Track.Id}:0"]);
+            m.Add(plan.Path);
+            return [new ToolStep(ToolId.Mkvmerge, m, ProgressKind.Mkvmerge)];
+        }
         var pre = new List<string> { "-hide_banner", "-nostdin", "-y" };
         if (Path.GetExtension(info.Path).ToLowerInvariant() is ".avi" or ".divx" or ".vob" or ".mpg" or ".mpeg" or ".ts" or ".m2ts" or ".mts")
             pre.AddRange(["-fflags", "+genpts"]); // old containers often lack timestamps that MKV needs
@@ -126,6 +219,8 @@ public sealed class PlexCheckTask : IMediaTask
             a.AddRange(["-map", $"-0:{track.Id}"]);
         }
         if (!info.IsMatroska && !mp4) a.AddRange(["-map", "-0:t?"]); // AVI/TS "attachments" aren't real ones
+        foreach (var c in plan.Tracks.Where(c => c.Track.Type == TrackType.Subtitle && c.Action == TrackAction.Drop))
+            a.AddRange(["-map", $"-0:{c.Track.Id}"]);
         a.AddRange(["-map_metadata", "0", "-map_chapters", "0", "-c", "copy"]);
         var gpu = new List<string>(a);
         var cpu = new List<string>(a);
@@ -135,6 +230,9 @@ public sealed class PlexCheckTask : IMediaTask
             cpu.AddRange(VideoEncode.Args(c, o.VideoFormat, gpu: false));
         }
         var tail = new List<string>(); // the title and tags are carried over as they are (the cleaner tidies them)
+        var keptSubs = info.Subtitles.Where(s => !plan.Tracks.Any(c => c.Track.Id == s.Id && c.Action == TrackAction.Drop)).ToList();
+        for (int k = 0; k < keptSubs.Count; k++)
+            if (plan.Tracks.Any(c => c.Track.Id == keptSubs[k].Id && c.ClearDefault)) tail.AddRange([$"-disposition:s:{k}", "-default"]);
         // A subtitle format MP4 can't hold is turned into its own text format.
         if (mp4) tail.AddRange(["-c:s", "mov_text"]);
         tail.AddRange(["-max_muxing_queue_size", "4096", "-progress", "pipe:1", "-nostats", "-f", mp4 ? "mp4" : "matroska", target]);
@@ -157,6 +255,23 @@ public sealed class PlexCheckTask : IMediaTask
     {
         if (!plan.ChangesSomething) return VerifyResult.Pass("Checked only; nothing changed.");
         var input = plan.Info!;
+        var unset = plan.Tracks.Where(c => c.ClearDefault).ToList();
+        int dropped = plan.Tracks.Count(c => c.Track.Type == TrackType.Subtitle && c.Action == TrackAction.Drop);
+        var outSubs = output.Subtitles.ToList();
+        if (plan.Action == FileAction.InPlace)
+        {
+            if (output.Tracks.Count != input.Tracks.Count) return VerifyResult.Fail($"{input.Tracks.Count} tracks before, {output.Tracks.Count} after.");
+            foreach (var c in unset)
+                if (output.Tracks.FirstOrDefault(t => t.Id == c.Track.Id) is not { Type: TrackType.Subtitle, Default: false })
+                    return VerifyResult.Fail($"Subtitle {c.Track.TypeIndex + 1} is still on by default.");
+            return VerifyResult.Pass($"{Plural(unset.Count, "picture subtitle")} no longer on by default; tracks checked.");
+        }
+        // The kept subtitles, in order: those whose default flag was cleared must have it off.
+        var keptIn = input.Subtitles.Where(s => !plan.Tracks.Any(c => c.Track.Id == s.Id && c.Action == TrackAction.Drop)).ToList();
+        if (keptIn.Count == outSubs.Count)
+            for (int k = 0; k < keptIn.Count; k++)
+                if (unset.Any(c => c.Track.Id == keptIn[k].Id) && outSubs[k].Default)
+                    return VerifyResult.Fail($"Subtitle {k + 1} is still on by default.");
         var vIn = input.Video.ToList();
         var vOut = output.Video.ToList();
         if (vIn.Count != vOut.Count) return VerifyResult.Fail($"Video stream count changed: {vIn.Count} before, {vOut.Count} after.");
@@ -176,14 +291,19 @@ public sealed class PlexCheckTask : IMediaTask
             if (Codecs.Key(aIn[i].Codec) != Codecs.Key(aOut[i].Codec)) return VerifyResult.Fail($"Audio {i + 1} is {aOut[i].Codec}; expected {aIn[i].Codec}.");
             if (aIn[i].Channels > 0 && aOut[i].Channels != aIn[i].Channels) return VerifyResult.Fail($"Audio {i + 1} has {aOut[i].Channels} channels; expected {aIn[i].Channels}.");
         }
-        int sIn = input.Subtitles.Count(), sOut = output.Subtitles.Count();
-        if (sIn != sOut) return VerifyResult.Fail($"Subtitle count changed: {sIn} before, {sOut} after.");
+        int sIn = input.Subtitles.Count() - dropped, sOut = outSubs.Count;
+        if (sIn != sOut) return VerifyResult.Fail($"{sOut} subtitles after; expected {sIn}.");
         if (input.IsMatroska && output.Attachments != input.Attachments)
             return VerifyResult.Fail($"{input.Attachments} attachment(s) before, {output.Attachments} after.");
         if (!TaskHelpers.DurationClose(input.DurationSeconds, output.DurationSeconds, 5, 0.02))
             return VerifyResult.Fail($"Length {input.DurationSeconds:F1} s before, {output.DurationSeconds:F1} s after.");
         var v = vOut.FirstOrDefault();
-        return VerifyResult.Pass($"Video re-encoded to {Codecs.Friendly(v?.Codec ?? "?")}; stream counts, sizes, audio and length verified.");
+        var did = new List<string>();
+        if (plan.Tracks.Any(c => c.Track.Type == TrackType.Video && c.Action == TrackAction.Convert)) did.Add($"video re-encoded to {Codecs.Friendly(v?.Codec ?? "?")}");
+        if (dropped > 0) did.Add($"{Plural(dropped, "picture subtitle")} removed");
+        if (unset.Count > 0) did.Add($"{Plural(unset.Count, "picture subtitle")} no longer on by default");
+        var text = string.Join(", ", did);
+        return VerifyResult.Pass((text.Length > 0 ? char.ToUpperInvariant(text[0]) + text[1..] + "; " : "") + "stream counts, sizes, audio and length verified.");
     }
 }
 
@@ -319,12 +439,21 @@ public static class PlexRules
         foreach (var s in info.Subtitles)
         {
             var key = s.Codec.ToLowerInvariant();
-            bool image = key.Contains("pgs") || key.Contains("dvd_sub") || key.Contains("vobsub") || key.Contains("dvb_sub");
+            bool image = IsPicture(s);
             bool styled = key is "ass" or "ssa" or "substationalpha";
-            if (image && o.FlagImageSubtitles) issues.Add($"{Codecs.Friendly(s.Codec)} subtitles ({s.Language}): pictures, so Plex burns them into the video when shown");
+            // Picture subtitles only make Plex transcode while they're on: flagged when a player turns them on by itself.
+            if (image && o.FlagImageSubtitles && (s.Default || s.Forced))
+                issues.Add($"{Codecs.Friendly(s.Codec)} subtitles ({s.Language}) {(s.Forced ? "forced" : "on by default")}: pictures, so Plex burns them into the video");
             else if (styled && o.FlagStyledSubtitles) issues.Add($"Styled ASS subtitles ({s.Language}): TVs and browsers make Plex burn them in");
         }
         return issues.Distinct().ToList();
+    }
+
+    /// <summary>PGS, VobSub and DVB subtitles: pictures, not text.</summary>
+    public static bool IsPicture(Track s)
+    {
+        var key = s.Codec.ToLowerInvariant();
+        return s.Type == TrackType.Subtitle && (key.Contains("pgs") || key.Contains("dvd_sub") || key.Contains("vobsub") || key.Contains("dvb_sub"));
     }
 
     internal static bool ProblemH264(Track v) =>

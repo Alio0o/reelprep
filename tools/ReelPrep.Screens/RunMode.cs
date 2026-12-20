@@ -19,9 +19,10 @@ internal static class RunMode
         var chain = new TaskChain(which switch
         {
             "audio" => [new ChainStep(new AudioConverterTask(), new AudioOptions())],
-            "plex" => [new ChainStep(new PlexCheckTask(), new PlexCheckOptions()), new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs") })],
-            "chain" => [new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs") })],
-            _ => [new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs") })],
+            "plex" => [new ChainStep(new PlexCheckTask(), new PlexCheckOptions()), new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs"), AudioLanguages = (Flag(flags, "--audio-langs") ?? "eng").Split(",").ToList() })],
+            "plex-audio" => [new ChainStep(new PlexCheckTask(), new PlexCheckOptions()), new ChainStep(new AudioConverterTask(), new AudioOptions())],
+            "chain" => [new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs"), AudioLanguages = (Flag(flags, "--audio-langs") ?? "eng").Split(",").ToList() })],
+            _ => [new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs"), AudioLanguages = (Flag(flags, "--audio-langs") ?? "eng").Split(",").ToList() })],
         });
         var settings = new RunSettings
         {
@@ -41,6 +42,16 @@ internal static class RunMode
             Console.WriteLine($"Won't direct play: {flagged.Count}");
             foreach (var g in flagged.SelectMany(p => p.PlexIssues).GroupBy(i => i).OrderByDescending(g => g.Count())) Console.WriteLine($"  {g.Count(),5}  {g.Key}");
             foreach (var p in flagged.Take(40)) Console.WriteLine($"  - {Path.GetRelativePath(folder, p.Path)}: {string.Join("; ", p.PlexIssues)}");
+            // Every track change, grouped: which step, what, and from which codec.
+            Console.WriteLine("Track changes:");
+            var changes = result.Plans.SelectMany(p => (p.IsChain ? p.Stages.Select((st, i) => (st, name: p.StageNames[i])) : [(p, name: p.TaskId)])
+                .Where(x => x.st.ChangesSomething)
+                .SelectMany(x => x.st.Tracks.Where(t => t.Action != TrackAction.Keep)
+                    .Select(t => (x.name, key: $"{FilePlan.TypeName(t.Track)} {t.Track.Codec}{(t.Track.Profile is { } pr ? " " + pr : "")}{(t.Track.PixelFormat is { } pf ? " " + pf : "")} {t.Track.Channels}ch -> {t.ActionText.Split(" at ")[0]} | {t.Why}", file: p.Path))));
+            foreach (var g in changes.GroupBy(c => (c.name, c.key)).OrderByDescending(g => g.Count()))
+                Console.WriteLine($"  {g.Count(),5} tracks in {g.Select(c => c.file).Distinct().Count(),5} files  [{g.Key.name}] {g.Key.key}\n         e.g. {Path.GetRelativePath(folder, g.First().file)}");
+            foreach (var g in result.Plans.GroupBy(p => p.IsChain ? string.Join(" + ", p.Stages.Select((st, i) => $"{p.StageNames[i]}:{st.Action}")) : p.Action.ToString()).OrderByDescending(g => g.Count()))
+                Console.WriteLine($"  {g.Count(),5}  {g.Key}");
             return 0;
         }
         var todo = result.Plans.Where(p => p.ChangesSomething && (only == null || Path.GetFileName(p.Path).Contains(only, StringComparison.OrdinalIgnoreCase))).ToList();

@@ -35,7 +35,8 @@ public sealed class PlexCheckTests(MediaFixture media)
         var o = new PlexCheckOptions();
         Assert.Contains(Issues(@"C:\m\F.mkv", o, V("h264"), A("opus")), i => i.StartsWith("Opus audio"));
         Assert.Contains(Issues(@"C:\m\F.avi", o, V("h264"), A("mp3")), i => i.StartsWith("AVI file"));
-        Assert.Contains(Issues(@"C:\m\F.mkv", o, V("h264"), A("aac"), S("hdmv_pgs_subtitle")), i => i.StartsWith("PGS subtitles"));
+        Assert.Contains(Issues(@"C:\m\F.mkv", o, V("h264"), A("aac"), S("hdmv_pgs_subtitle") with { Default = true }), i => i.StartsWith("PGS subtitles"));
+        Assert.Empty(Issues(@"C:\m\F.mkv", o, V("h264"), A("aac"), S("hdmv_pgs_subtitle")));
         Assert.Empty(Issues(@"C:\m\F.mkv", o, V("h264"), A("aac"), S("ass")));
         o.FlagStyledSubtitles = true;
         Assert.Contains(Issues(@"C:\m\F.mkv", o, V("h264"), A("aac"), S("ass")), i => i.StartsWith("Styled ASS"));

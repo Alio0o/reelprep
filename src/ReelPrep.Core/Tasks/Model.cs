@@ -36,12 +36,14 @@ public sealed class TrackChange
     public string? NewName { get; set; }
     /// <summary>New language code; null: unchanged.</summary>
     public string? NewLanguage { get; set; }
+    /// <summary>The track stops being on by default (kept, but players don't turn it on by themselves).</summary>
+    public bool ClearDefault { get; set; }
 
     public string? TargetCodec { get; init; }
     public int TargetKbps { get; init; }
     public int TargetChannels { get; init; }
 
-    public bool Relabels => NewName != null || NewLanguage != null;
+    public bool Relabels => NewName != null || NewLanguage != null || ClearDefault;
     public bool Kept => Action != TrackAction.Drop;
 
     public string ActionText => Action switch
@@ -60,6 +62,7 @@ public sealed class TrackChange
             var parts = new List<string>();
             if (NewName != null) parts.Add(NewName.Length == 0 ? "clear the name" : $"name “{NewName}”");
             if (NewLanguage != null) parts.Add($"language {NewLanguage}");
+            if (ClearDefault) parts.Add("not on by default");
             return string.Join(", ", parts);
         }
     }
