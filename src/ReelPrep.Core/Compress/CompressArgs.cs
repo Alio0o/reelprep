@@ -108,7 +108,9 @@ public static class CompressArgs
         return a;
     }
 
-    public static IReadOnlyList<(double Start, double Length)> Pieces(double duration, int count = 12, double length = 4)
+    /// <summary>Many short pieces rather than a few long ones: scenes differ so much that 12 of them can put a film's score
+    /// 0.7 off, more than the step between two presets.</summary>
+    public static IReadOnlyList<(double Start, double Length)> Pieces(double duration, int count = 32, double length = 2)
     {
         if (duration <= count * length * 1.5) return [(0, Math.Min(duration, 60))];
         return [.. Enumerable.Range(0, count).Select(i => (duration * (0.04 + 0.86 * i / (count - 1)), length))];

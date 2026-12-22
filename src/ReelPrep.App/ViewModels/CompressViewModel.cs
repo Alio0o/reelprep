@@ -92,6 +92,7 @@ public sealed partial class CompressViewModel : ObservableObject
     public bool IsSmall { get => _o.Preset == CompressPreset.Small; set => Pick(value, CompressPreset.Small); }
     public bool IsLibrary { get => _o.Preset == CompressPreset.Library; set => Pick(value, CompressPreset.Library); }
     public bool IsHigh { get => _o.Preset == CompressPreset.High; set => Pick(value, CompressPreset.High); }
+    public bool IsUltra { get => _o.Preset == CompressPreset.Ultra; set => Pick(value, CompressPreset.Ultra); }
     public bool IsCustom { get => _o.Preset == CompressPreset.Custom; set => Pick(value, CompressPreset.Custom); }
 
     private void Pick(bool on, CompressPreset p)

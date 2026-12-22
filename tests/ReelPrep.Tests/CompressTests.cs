@@ -97,8 +97,26 @@ public class CompressPlanTests
     public void Search_reaches_the_wanted_score(double score, double kbps)
     {
         var (best, all) = Search(PresetGoal.Of(CompressPreset.Library), score, kbps);
-        Assert.InRange(best.Score, 95.6, 96.8);
+        Assert.InRange(best.Score, 94.6, 95.8);
         Assert.InRange(all.Count, 1, QualitySearch.MostTrials);
+    }
+
+    [Theory]
+    [InlineData(CompressPreset.High, 97, 95.8, 1650)]
+    [InlineData(CompressPreset.High, 97, 97.6, 1650)]
+    [InlineData(CompressPreset.Ultra, 97.5, 95.8, 1650)]
+    public void High_and_Ultra_come_close_to_their_score(CompressPreset preset, double wanted, double score, double kbps)
+    {
+        var (best, all) = Search(PresetGoal.Of(preset), score, kbps);
+        Assert.InRange(best.Score, wanted - 0.15, wanted + 0.4);
+        Assert.InRange(all.Count, 1, QualitySearch.MostTrials);
+    }
+
+    [Fact]
+    public void Each_preset_aims_higher_than_the_one_before()
+    {
+        var goals = new[] { CompressPreset.Small, CompressPreset.Library, CompressPreset.High, CompressPreset.Ultra }.Select(PresetGoal.Of).ToList();
+        Assert.All(goals.Zip(goals.Skip(1)), p => Assert.True(p.Second.Score > p.First.Score && p.Second.CapKbps > p.First.CapKbps && p.Second.StartQuality < p.First.StartQuality));
     }
 
     [Fact]

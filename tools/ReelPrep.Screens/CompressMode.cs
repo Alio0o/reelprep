@@ -4,7 +4,7 @@ using ReelPrep.Core.Tools;
 namespace ReelPrep.Screens;
 
 /// <summary>
-/// Compress from the command line: --compress &lt;file&gt; [small|library|high|&lt;kbps&gt;] [--cpu] [--preview] [--to &lt;file&gt; | --replace]
+/// Compress from the command line: --compress &lt;file&gt; [small|library|high|ultra|&lt;kbps&gt;] [--cpu] [--preview] [--to &lt;file&gt; | --replace]
 /// Only measures by default. --to writes the compressed film somewhere else and leaves the original alone.
 /// </summary>
 internal static class CompressMode

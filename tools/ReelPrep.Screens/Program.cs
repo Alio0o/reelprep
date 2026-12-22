@@ -25,6 +25,11 @@ internal static class Program
         Save(window, outDir, "21-compress-empty");
         Wait(vm.Compress.AddAsync([dir]));
         Save(window, outDir, "22-compress-added");
+        vm.Compress.IsCustom = true;
+        window.Width = window.MinWidth;
+        Save(window, outDir, "22-compress-narrow");
+        window.Width = 1440;
+        vm.Compress.IsLibrary = true;
         Core.Compress.Preview? preview = null;
         vm.Compress.CompareDialog = (_, p) => { preview = p; return Task.CompletedTask; };
         Wait(vm.Compress.TestAllCommand.ExecuteAsync(null));

@@ -24,7 +24,7 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
   - **Tests quality first** (optional): short samples from all over the film are encoded and compared with the original
     picture by picture (VMAF, a measure of how people see quality, from 0 to 100). It searches for the smallest setting
     that keeps the quality, and shows the score, how much is lost, and the size to expect before anything is converted.
-  - Presets **Small**, **Like my library** and **High** aim for a score; **Custom** takes a bitrate, and can suggest one.
+  - Presets **Small**, **Like my library**, **High** and **Ultra** aim for a score; **Custom** takes a bitrate, and can suggest one.
   - **Compare 30 sec** makes a clip and shows original and compressed on either side of a line you move.
   - Uses the NVIDIA graphics card (NVENC) when there is one, and recommends the processor (x265) when there isn't.
   - Keeps the audio and subtitles in your languages, one main track each plus commentaries; a film with none of your

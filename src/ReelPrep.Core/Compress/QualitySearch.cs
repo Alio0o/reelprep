@@ -8,7 +8,6 @@ public static class QualitySearch
 {
     public const double Lowest = 16, Highest = 44;
     public const int MostTrials = 4;
-    private const double CloseEnough = 0.35;
 
     /// <summary>The setting to measure next, or null when the search is done.</summary>
     public static double? Next(PresetGoal goal, IReadOnlyList<Trial> trials)
@@ -17,9 +16,9 @@ public static class QualitySearch
         if (trials.Count >= MostTrials) return null;
         var last = trials[^1];
         double q = last.Setting.Quality, next;
-        if (last.VideoKbps > goal.CapKbps * 1.03 && last.Score <= goal.Score + CloseEnough)
+        if (last.VideoKbps > goal.CapKbps * 1.03 && last.Score <= goal.Score + goal.Slack)
             next = q + Math.Log(last.VideoKbps / goal.CapKbps) / 0.13;   // each step up takes about 13 % off the bitrate
-        else if (Math.Abs(last.Score - goal.Score) <= CloseEnough) return null;
+        else if (Math.Abs(last.Score - goal.Score) <= goal.Slack) return null;
         else
         {
             if (last.Score < goal.Score && last.VideoKbps >= goal.CapKbps * 0.93) return null; // as good as the limit allows
@@ -45,6 +44,6 @@ public static class QualitySearch
     {
         var within = trials.Where(t => t.VideoKbps <= goal.CapKbps * 1.05).ToList();
         if (within.Count == 0) return trials.MinBy(t => t.VideoKbps)!;
-        return within.Where(t => t.Score >= goal.Score - CloseEnough).MinBy(t => t.VideoKbps) ?? within.MaxBy(t => t.Score)!;
+        return within.Where(t => t.Score >= goal.Score - goal.Slack).MinBy(t => t.VideoKbps) ?? within.MaxBy(t => t.Score)!;
     }
 }

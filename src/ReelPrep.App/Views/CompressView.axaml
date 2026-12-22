@@ -68,7 +68,7 @@
                 <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
             </Border>
 
-            <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" Margin="0,0,-10,0" IsEnabled="{Binding IsIdle}">
+            <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*,1.1*" Margin="0,0,-10,0" IsEnabled="{Binding IsIdle}">
                 <RadioButton Classes="preset" GroupName="preset" IsChecked="{Binding IsSmall}">
                     <StackPanel Spacing="3">
                         <TextBlock Text="Small" FontWeight="SemiBold" FontSize="14" />
@@ -84,18 +84,24 @@
                 <RadioButton Grid.Column="2" Classes="preset" GroupName="preset" IsChecked="{Binding IsHigh}">
                     <StackPanel Spacing="3">
                         <TextBlock Text="High" FontWeight="SemiBold" FontSize="14" />
-                        <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="Bigger files, for favourites and grainy films." />
+                        <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="Usually 3–4 GB a film. For films where quality matters." />
                     </StackPanel>
                 </RadioButton>
-                <RadioButton Grid.Column="3" Classes="preset" GroupName="preset" IsChecked="{Binding IsCustom}">
+                <RadioButton Grid.Column="3" Classes="preset" GroupName="preset" IsChecked="{Binding IsUltra}">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="Ultra" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="Biggest files, for favourites and grainy films." />
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Grid.Column="4" Classes="preset" GroupName="preset" IsChecked="{Binding IsCustom}">
                     <StackPanel Spacing="3">
                         <TextBlock Text="Custom" FontWeight="SemiBold" FontSize="14" />
                         <TextBlock Classes="secondary" FontSize="12" Text="Type a video bitrate." IsVisible="{Binding !IsCustom}" />
-                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCustom}">
-                            <NumericUpDown Value="{Binding CustomKbps}" Minimum="300" Maximum="40000" Increment="100" FormatString="0" Width="130" />
+                        <WrapPanel ItemSpacing="8" IsVisible="{Binding IsCustom}">
+                            <NumericUpDown Value="{Binding CustomKbps}" Minimum="300" Maximum="40000" Increment="100" FormatString="0" Width="120" />
                             <TextBlock Classes="secondary" Text="kb/s" VerticalAlignment="Center" />
                             <Button Classes="link" Content="Suggest" Command="{Binding SuggestCommand}" VerticalAlignment="Center" ToolTip.Tip="Tests the first video and fills in a bitrate" />
-                        </StackPanel>
+                        </WrapPanel>
                     </StackPanel>
                 </RadioButton>
             </Grid>

@@ -3,7 +3,7 @@ using ReelPrep.Core.Tasks;
 
 namespace ReelPrep.Core.Compress;
 
-public enum CompressPreset { Small, Library, High, Custom }
+public enum CompressPreset { Small, Library, High, Ultra, Custom }
 
 public enum EncoderChoice { Auto, GraphicsCard, Processor }
 
@@ -27,14 +27,16 @@ public sealed class CompressOptions
 }
 
 /// <summary>What a preset aims for: a quality score (VMAF, 0–100), held back by a most-ever bitrate at 1080p.
-/// <paramref name="StartQuality"/> is the encoder's quality setting to begin the search at, or to use untested.</summary>
-public sealed record PresetGoal(double Score, int CapKbps, double StartQuality)
+/// <paramref name="StartQuality"/> is the encoder's quality setting to begin the search at, or to use untested.
+/// <paramref name="Slack"/>: how far under the score is still good enough. Near the top a third of a point is a lot of bitrate, so it's tighter there.</summary>
+public sealed record PresetGoal(double Score, int CapKbps, double StartQuality, double Slack = 0.35)
 {
     public static PresetGoal Of(CompressPreset p) => p switch
     {
-        CompressPreset.Small => new(93.5, 2200, 33),
-        CompressPreset.High => new(97.5, 9000, 26),
-        _ => new(96, 4000, 30),
+        CompressPreset.Small => new(92.5, 2200, 33),
+        CompressPreset.High => new(97, 6000, 26.7, 0.15),
+        CompressPreset.Ultra => new(97.5, 9000, 24.5, 0.15),
+        _ => new(95, 4000, 30.5),
     };
 }
 
