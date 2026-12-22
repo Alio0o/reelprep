@@ -36,7 +36,7 @@ public sealed class PlexReadyAudioTests
     [InlineData("opus", 6, "ac3")]
     [InlineData("vorbis", 2, "aac")]
     [InlineData("dts", 6, "ac3")]
-    [InlineData("truehd", 8, "ac3")]
+    [InlineData("truehd", 8, "aac")]
     [InlineData("flac", 2, "aac")]
     public void Other_formats_are_converted(string codec, int channels, string target)
     {

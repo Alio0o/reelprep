@@ -219,7 +219,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public IReadOnlyList<string> AudioModes { get; } =
     [
-        "Smart Plex: keeps AAC, AC3, E-AC3, MP3; converts Opus, DTS, TrueHD, FLAC… (stereo → AAC 256k, surround → AC3 640k)",
+        "Smart Plex: keeps AAC, AC3, E-AC3, MP3; converts Opus, DTS, TrueHD, FLAC… (stereo → AAC 256k, 5.1 → AC3 640k, 7.1 → AAC 448k)",
         "Universal AAC stereo 256k (surround is mixed down)",
         "AC3 surround 640k (keeps up to 5.1)",
         "Custom AAC",
@@ -399,7 +399,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         : "Off: video Plex can’t play is only listed";
     public string AudioSummary => !AudioOn ? "Off: audio is left as it is" : Audio.Mode switch
     {
-        AudioMode.SmartPlex => "Opus, DTS, TrueHD, FLAC… → AAC 256k stereo or AC3 640k 5.1; AAC, AC3, E-AC3, MP3 kept",
+        AudioMode.SmartPlex => "Opus, DTS, TrueHD, FLAC… → AAC stereo, AC3 5.1 or AAC 7.1; AAC, AC3, E-AC3, MP3 kept",
         AudioMode.CustomAac => $"Everything → AAC {Audio.AacKbps}k{(Audio.ForceStereo ? " stereo" : "")}",
         AudioMode.CustomAc3 => $"Everything → AC3 {Audio.Ac3Kbps}k",
         _ => AudioModes[Math.Clamp(AudioModeIndex, 0, AudioModes.Count - 1)],

@@ -136,11 +136,7 @@ public static class CompressArgs
     /// <summary>As many speakers as the original, up to 7.1.</summary>
     internal static string Speakers(AudioPlan t) => t.Channels switch
     {
-        // Dolby Atmos as 5.1 plus two height speakers. AAC has no such layout, and ffmpeg's own conversion to 7.1 leaves
-        // the back speakers silent and turns everything down: put the heights there, the rest as it was. (Not with "pan":
-        // it takes this for a plain reorder and then converts the layout again.)
-        8 when t.Track.ChannelLayout?.StartsWith("5.1.2", StringComparison.Ordinal) == true => "channelmap=map=0|1|2|3|6|7|4|5:channel_layout=7.1",
-        8 => "aformat=channel_layouts=7.1",
+        8 => AudioConverterTask.SevenOne(t.Track),
         6 => "aformat=channel_layouts=5.1",
         1 => "aformat=channel_layouts=mono",
         _ => "aformat=channel_layouts=stereo",

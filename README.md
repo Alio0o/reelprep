@@ -81,7 +81,7 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
 - **Audio** (MKV, MP4, M4V)
   - **Smart Plex** (default): AAC, AC3, E-AC3 and MP3 are kept as they are, at any channels or bitrate: every Plex
     player plays them directly. Everything else (Opus, Vorbis, DTS, TrueHD, FLAC, PCM…) is converted: stereo → AAC
-    256k, surround → AC3 640k (7.1 is mixed to 5.1). Or all AAC stereo, all AC3, or your own bitrate.
+    256k, 5.1 → AC3 640k, 7.1 → AAC 448k (it stays 7.1). Or all AAC stereo, all AC3, or your own bitrate.
   - Tracks that are already right are copied, not encoded again; files with nothing to convert are skipped.
   - Video, subtitles, chapters and fonts are copied untouched. Stale titles like "DTS 5.1" on a converted track are
     cleared ("Commentary" is kept).

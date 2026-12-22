@@ -161,6 +161,37 @@ public sealed class TaskTests(MediaFixture media)
         Assert.Equal(FileAction.InPlace, _cleaner.Plan(traps.Info!, new CleanerOptions(), new Dictionary<int, TrackAction> { [paramount.Track.Id] = TrackAction.Keep }).Action);
     }
 
+    /// <summary>7.1 stays 7.1, with every speaker where it was and as loud as it was.</summary>
+    [Fact]
+    public async Task Seven_one_sound_keeps_every_speaker()
+    {
+        if (NoTools()) return;
+        var root = Directory.CreateDirectory(Path.Join(media.Copy(), "seven")).FullName;
+        var film = Path.Join(root, "Seven (2020).mkv");
+        var ffmpeg = media.Tools.PathOf(Core.Tools.ToolId.Ffmpeg);
+        string gains = string.Join("|", Enumerable.Range(0, 8).Select(i => $"c{i}={Math.Pow(10, -3 * i / 20.0).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}*c0"));
+        var made = await Core.Tools.ProcessRunner.RunAsync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=6", "-f", "lavfi", "-i", $"sine=440:d=6,pan=7.1|{gains}",
+            "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "flac", "-metadata:s:a", "language=eng", film]);
+        Assert.True(made.Ok, made.Errors);
+        async Task<List<double>> Loudness()
+        {
+            var r = await Core.Tools.ProcessRunner.RunAsync(ffmpeg, ["-hide_banner", "-nostdin", "-i", film, "-map", "0:a", "-af", "astats=measure_overall=none:measure_perchannel=RMS_level", "-f", "null", "-"]);
+            return [.. r.Errors.Split('\n').Where(l => l.Contains("RMS level")).Select(l => double.Parse(l.Split(' ')[^1].Trim().Replace("-inf", "-999"), System.Globalization.CultureInfo.InvariantCulture))];
+        }
+        var before = await Loudness();
+        var options = new AudioOptions();
+        var plan = Assert.Single((await Analyze(root, _audio, options)).Plans);
+        var runner = new Runner(_audio, options, media.Tools, root, new RunSettings { ReadThrough = ReadThroughMode.Always }, null);
+        var result = await runner.RunFileAsync(plan, CancellationToken.None);
+        Assert.True(result.Ok, result.Message);
+        var track = Assert.Single((await FfprobeProbe.ProbeAsync(media.Tools.PathOf(Core.Tools.ToolId.Ffprobe), film)).Audio);
+        Assert.Equal(("aac", 8), (track.Codec, track.Channels));
+        var after = await Loudness();
+        Assert.Equal(8, after.Count);
+        // The fourth is the bass speaker, which AAC cuts above the lowest tones: 440 Hz isn't there.
+        Assert.All(before.Zip(after).Where((_, i) => i != 3), p => Assert.InRange(p.Second - p.First, -1, 1));
+    }
+
     [Fact]
     public async Task Audio_converter_converts_only_what_needs_it()
     {
@@ -174,7 +205,7 @@ public sealed class TaskTests(MediaFixture media)
         Assert.Equal(FileAction.Rewrite, mix.Action);
         var a = mix.Tracks.Where(t => t.Track.Type == TrackType.Audio).ToList();
         Assert.Equal([TrackAction.Convert, TrackAction.Keep, TrackAction.Keep, TrackAction.Convert], a.Select(t => t.Action));
-        Assert.Equal(("ac3", 640, 6), (a[0].TargetCodec, a[0].TargetKbps, a[0].TargetChannels));
+        Assert.Equal(("aac", 448, 8), (a[0].TargetCodec, a[0].TargetKbps, a[0].TargetChannels));
         Assert.Equal("", a[0].NewName);   // "FLAC 7.1" would be wrong afterwards
         Assert.Null(a[2].NewName);        // "Commentary" stays
 
@@ -188,8 +219,8 @@ public sealed class TaskTests(MediaFixture media)
             Assert.True(result.Ok, Path.GetFileName(plan.Path) + ": " + result.Message);
         }
         var after = await FfprobeProbe.ProbeAsync(media.Tools.PathOf(Core.Tools.ToolId.Ffprobe), mix.Path);
-        Assert.Equal(["ac3", "ac3", "aac", "ac3"], after.Audio.Select(t => t.Codec));
-        Assert.Equal([6, 6, 2, 6], after.Audio.Select(t => t.Channels));
+        Assert.Equal(["aac", "ac3", "aac", "ac3"], after.Audio.Select(t => t.Codec));
+        Assert.Equal([8, 6, 2, 6], after.Audio.Select(t => t.Channels));
 
         ProbeCache.Enabled = false;
         try

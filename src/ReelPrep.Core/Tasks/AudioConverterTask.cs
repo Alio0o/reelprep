@@ -19,7 +19,7 @@ public sealed class AudioOptions
 
     public string ModeName => Mode switch
     {
-        AudioMode.SmartPlex => "Smart Plex (AAC, AC3, E-AC3 and MP3 kept; the rest: stereo → AAC 256k, surround → AC3 640k 5.1)",
+        AudioMode.SmartPlex => "Smart Plex (AAC, AC3, E-AC3 and MP3 kept; the rest: stereo → AAC 256k, 5.1 → AC3 640k, 7.1 → AAC 448k 7.1)",
         AudioMode.AacStereo => "Universal AAC stereo 256k",
         AudioMode.Ac3Surround => "AC3 surround 640k",
         AudioMode.CustomAac => $"Custom AAC {Math.Clamp(AacKbps, 32, 1536)}k{(ForceStereo ? " stereo" : "")}",
@@ -53,13 +53,21 @@ public sealed partial class AudioConverterTask : IMediaTask
         int ch = t.Channels > 0 ? t.Channels : 2;
         return o.Mode switch
         {
-            AudioMode.SmartPlex => ch <= 2 ? ("aac", 256, ch) : ("ac3", 640, Math.Min(ch, 6)),
+            // AC3 stops at 5.1, so 7.1 stays 7.1 as AAC.
+            AudioMode.SmartPlex => ch <= 2 ? ("aac", 256, ch) : ch >= 8 ? ("aac", 448, 8) : ("ac3", 640, Math.Min(ch, 6)),
             AudioMode.AacStereo => ("aac", 256, 2),
             AudioMode.Ac3Surround => ("ac3", 640, Math.Min(ch, 6)),
             AudioMode.CustomAac => ("aac", Math.Clamp(o.AacKbps, 32, 1536), o.ForceStereo ? 2 : ch),
             _ => ("ac3", Math.Clamp(o.Ac3Kbps, 32, 640), Math.Min(ch, 6)),
         };
     }
+
+    /// <summary>The ffmpeg filter that makes a track 7.1. Dolby Atmos comes as 5.1 plus two height speakers; AAC has no such
+    /// layout, and ffmpeg's own conversion leaves the back speakers silent and turns everything down: put the heights
+    /// there, the rest as it was. (Not with "pan": it takes this for a plain reorder and then converts the layout again.)</summary>
+    public static string SevenOne(Track t) => t.Channels == 8 && t.ChannelLayout?.StartsWith("5.1.2", StringComparison.Ordinal) == true
+        ? "channelmap=map=0|1|2|3|6|7|4|5:channel_layout=7.1"
+        : "aformat=channel_layouts=7.1";
 
     /// <summary>Formats every Plex player plays directly (the Windows and Mac apps, TVs, browsers): in Smart Plex mode
     /// these are kept whatever their channels or bitrate. Re-encoding them would lose a little quality and gain nothing.</summary>
@@ -171,7 +179,7 @@ public sealed partial class AudioConverterTask : IMediaTask
             int i = c.Track.TypeIndex;
             // Keeps the timestamps even where the source has damaged packets the decoder drops (old WMA, AVI MP3):
             // without it the result can have repeated timestamps, which players stumble on.
-            a.AddRange([$"-filter:a:{i}", "aresample=async=1"]);
+            a.AddRange([$"-filter:a:{i}", "aresample=async=1" + (c.TargetChannels == 8 ? "," + SevenOne(c.Track) : "")]);
             a.AddRange([$"-c:a:{i}", c.TargetCodec!, $"-b:a:{i}", $"{c.TargetKbps}k"]);
             if (c.TargetChannels != (c.Track.Channels == 0 ? 2 : c.Track.Channels)) a.AddRange([$"-ac:a:{i}", c.TargetChannels.ToString()]);
             if (c.NewName != null) a.AddRange([$"-metadata:s:a:{i}", "title="]);
