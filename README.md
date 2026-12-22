@@ -30,6 +30,7 @@ and **Compare** for choosing between versions of the same film.
   - **Speed**: Normal, Fast or Fastest converts a film in one, two or three parts at the same time on the graphics card
     and joins them without converting again. Same quality; Normal leaves the card free for other work.
   - **Test only the first video**: for a season from one source, the others use the first one's quality setting.
+  - Shows how long the whole list still takes and when it ends, from the pace of the videos already done.
   - Uses the NVIDIA graphics card (NVENC) when there is one, and recommends the processor (x265) when there isn't.
   - Keeps the audio and subtitles in your languages, one main track each plus commentaries; a film with none of your
     languages keeps its own. The new file is checked and read through before it takes the original's place. Originals are kept until you delete them, or deleted

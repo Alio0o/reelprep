@@ -63,7 +63,7 @@
             </StackPanel>
         </Border>
 
-        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,14">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="16,14">
             <Border Classes="banner blocker" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
             </Border>
@@ -155,7 +155,10 @@
                 </StackPanel>
             </Border>
 
-            <Border Grid.Row="3" BorderBrush="{DynamicResource RpBorder}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+            <TextBlock Grid.Row="3" Text="{Binding BatchText}" FontWeight="SemiBold" Margin="2,0,0,10" TextWrapping="Wrap"
+                       IsVisible="{Binding BatchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+            <Border Grid.Row="4" BorderBrush="{DynamicResource RpBorder}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                 <Panel>
                     <StackPanel IsVisible="{Binding !HasRows}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
                         <Path Classes="icon dim" Data="{StaticResource IconFilm}" Width="40" Height="40" HorizontalAlignment="Center" />
@@ -207,7 +210,7 @@
                 </Panel>
             </Border>
 
-            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,10,0,0" MinHeight="22">
+            <Grid Grid.Row="5" ColumnDefinitions="*,Auto" Margin="0,10,0,0" MinHeight="22">
                 <TextBlock Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16" Margin="12,0,0,0">
                     <Button Classes="link" Foreground="{DynamicResource RpDanger}" Content="{Binding KeptText}" Command="{Binding DeleteKeptCommand}" IsVisible="{Binding HasKept}" ToolTip.Tip="Once you've checked the new files: deletes the originals this batch replaced, for good." />

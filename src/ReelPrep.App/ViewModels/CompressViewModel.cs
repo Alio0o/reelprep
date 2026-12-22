@@ -71,6 +71,8 @@ public sealed partial class CompressViewModel : ObservableObject
 
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string? Error { get; set; }
+    /// <summary>Where the batch is, and when it ends.</summary>
+    [ObservableProperty] public partial string BatchText { get; set; } = "";
     [ObservableProperty] public partial string Message { get; set; } = "";
     [ObservableProperty] public partial string EncoderText { get; set; } = "Checking the graphics card…";
     [ObservableProperty] public partial bool HasCard { get; set; } = true;
@@ -343,6 +345,7 @@ public sealed partial class CompressViewModel : ObservableObject
         {
             foreach (var r in Rows.Where(r => r.IsWorking)) ShowPlan(r);
             IsBusy = false;
+            BatchText = "";
             _cts.Dispose();
             _cts = null;
         }
@@ -351,7 +354,7 @@ public sealed partial class CompressViewModel : ObservableObject
     [RelayCommand]
     private void Stop() => _cts?.Cancel();
 
-    private static Compressor.ProgressHandler Progress(CompressRow r)
+    private Compressor.ProgressHandler Progress(CompressRow r, BatchClock? batch = null)
     {
         DateTime started = DateTime.Now, shown = default;
         string last = "";
@@ -366,6 +369,7 @@ public sealed partial class CompressViewModel : ObservableObject
             Dispatcher.UIThread.Post(() =>
             {
                 if (!r.IsWorking) return;
+                if (batch != null) { batch.Progress(pct); BatchText = batch.Describe(); }
                 r.Percent = pct;
                 r.Status = stage + (stage == "Compressing" ? $" {pct:0}%" : "") + (left is { } l ? $" · {(l.TotalMinutes < 1 ? "under a minute" : $"{Math.Ceiling(l.TotalMinutes):0} min")} left" : "");
             });
@@ -374,12 +378,12 @@ public sealed partial class CompressViewModel : ObservableObject
 
     private static void Begin(CompressRow r, string status) { r.State = "work"; r.Percent = 0; r.Status = status; }
 
-    private async Task<Trial> TestRowAsync(Compressor c, CompressRow r, CancellationToken ct)
+    private async Task<Trial> TestRowAsync(Compressor c, CompressRow r, CancellationToken ct, BatchClock? batch = null)
     {
         if (r.Trial is { } known) return known;
         if (Share(r)) { ShowPlan(r); return r.Trial!; }
         Begin(r, "Testing quality");
-        var (best, _) = await c.TestAsync(r.Plan!, _o.Clone(), Progress(r), ct);
+        var (best, _) = await c.TestAsync(r.Plan!, _o.Clone(), Progress(r, batch), ct);
         r.Trial = r.Measured[Key] = best;
         ShowPlan(r);
         return best;
@@ -422,6 +426,14 @@ public sealed partial class CompressViewModel : ObservableObject
         if (CompareDialog != null) await CompareDialog(r.Name, preview);
     });
 
+    /// <summary>What the batch will do, for its clock: which videos get a test of their own is known beforehand.</summary>
+    private List<BatchClock.Job> Jobs(IReadOnlyList<CompressRow> rows, CompressOptions o)
+    {
+        var known = Rows.Where(r => r.Plan != null && r.Measured.ContainsKey(Key)).Select(r => r.Plan!.Kind).ToHashSet();
+        return [.. rows.Select(r => new BatchClock.Job(Math.Max(1, r.Plan!.Info.DurationSeconds) * (r.Plan.Width * (double)r.Plan.Height + 0.25 * r.Plan.Video.Width * r.Plan.Video.Height),
+            o.TestQuality && r.Trial == null && (known.Add(r.Plan.Kind) || !o.TestFirstOnly)))];
+    }
+
     [RelayCommand]
     private async Task Start()
     {
@@ -443,28 +455,34 @@ public sealed partial class CompressViewModel : ObservableObject
             var c = await ReadyAsync(report, ct);
             int ok = 0, failed = 0, skipped = 0;
             long saved = 0;
+            var batch = new BatchClock(Jobs(rows, o));
             foreach (var r in rows)
             {
+                batch.Next();
+                BatchText = batch.Describe();
                 EncodeSetting setting = Compressor.Untested(o);
                 try
                 {
                     if (o.TestQuality)
                     {
-                        var t = await TestRowAsync(c, r, ct);
+                        var t = await TestRowAsync(c, r, ct, batch);
                         setting = t.Setting;
                         if (TooSmallToHelp(r.Plan!, t)) { r.Status = "Skipped: already small, compressing it saves little"; skipped++; continue; }
                     }
                 }
                 catch (Exception ex) when (Expected(ex)) { r.State = "err"; r.Status = ex.Message; failed++; continue; }
                 Begin(r, "Compressing");
+                batch.Compressing();
+                BatchText = batch.Describe();
                 var plan = r.Plan!;
-                var result = await c.EncodeAsync(plan, setting, o, Progress(r), ct);
+                var result = await c.EncodeAsync(plan, setting, o, Progress(r, batch), ct);
                 report.Row(result.Outcome switch { FileOutcome.Replaced => "OK", FileOutcome.Skipped => "SKIPPED", FileOutcome.Stopped => "STOPPED", _ => "FAILED" }, r.Name,
                     new FilePlan { Path = r.Path, TaskId = "compress", Action = FileAction.Rewrite, Why = $"Compress at {setting}", OutputPath = plan.OutputPath, Size = plan.Info.Size }, result.Output, result.SizeAfter, result.Message);
                 if (result.Outcome == FileOutcome.Stopped) { ShowPlan(r); throw new OperationCanceledException(); }
                 if (result.Ok)
                 {
                     ok++;
+                    batch.Converted();
                     saved += plan.Info.Size - result.SizeAfter;
                     r.Finished = true;
                     r.Refresh();

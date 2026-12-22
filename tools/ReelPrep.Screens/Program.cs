@@ -39,7 +39,17 @@ internal static class Program
             Wait(vm.Compress.TestAllCommand.ExecuteAsync(null));
             Console.WriteLine($"Tested {vm.Compress.Rows.Count} in {clock.Elapsed.TotalSeconds:0} s");
             Save(window, outDir, "28-compress-season");
-            Wait(vm.Compress.StartCommand.ExecuteAsync(null));
+            var batch = vm.Compress.StartCommand.ExecuteAsync(null);
+            string said = "";
+            while (!batch.IsCompleted)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(10);
+                if (vm.Compress.BatchText == said) continue;
+                Console.WriteLine($"{clock.Elapsed.TotalSeconds,6:0} s  {said = vm.Compress.BatchText}");
+                if (said.StartsWith("Video 2") && said.Contains("left ·")) Save(window, outDir, "28-compress-season-running");
+            }
+            Wait(batch);
             Save(window, outDir, "29-compress-season-done");
             foreach (var r in vm.Compress.Rows) Console.WriteLine($"{r.Name}: {r.Quality} | {r.QualityDetail} | {r.After} | {r.Status} | shared {r.TrialShared}");
             Console.WriteLine($"{vm.Compress.Message} {vm.Compress.Error}");
