@@ -5,7 +5,7 @@
              x:DataType="vm:MainWindowViewModel">
     <UserControl.Styles>
         <Style Selector="Button.feature">
-            <Setter Property="Width" Value="340" />
+            <Setter Property="Width" Value="320" />
             <Setter Property="Height" Value="230" />
             <Setter Property="Padding" Value="26,24" />
             <Setter Property="CornerRadius" Value="14" />
@@ -55,6 +55,16 @@
                         <StackPanel Margin="0,18,0,0" Spacing="6">
                             <TextBlock Text="Compress" FontSize="18" FontWeight="SemiBold" />
                             <TextBlock Classes="secondary" TextWrapping="Wrap" Text="Shrink Blu-rays, 4K and other big files for Plex, and see how much quality is lost." />
+                        </StackPanel>
+                    </DockPanel>
+                </Button>
+                <Button Classes="feature" Command="{Binding GoToCommand}" CommandParameter="compare">
+                    <DockPanel>
+                        <Border Classes="tile" DockPanel.Dock="Top"><Path Classes="icon accent" Data="{StaticResource IconCompare}" Width="28" Height="28" /></Border>
+                        <TextBlock DockPanel.Dock="Bottom" Foreground="{DynamicResource RpAccent}" FontSize="12" Text="{Binding Versions.HomeText}" />
+                        <StackPanel Margin="0,18,0,0" Spacing="6">
+                            <TextBlock Text="Compare" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap" Text="Have the same film from different sources? See which looks best and which to keep." />
                         </StackPanel>
                     </DockPanel>
                 </Button>

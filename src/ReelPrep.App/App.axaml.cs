@@ -21,6 +21,7 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _desktop = desktop;
+            Core.Compress.Compressor.CleanUp(); // clips left by a run that ended badly; only one ReelPrep runs at a time
             var vm = new MainWindowViewModel { QuitApp = Quit };
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             _window = new MainWindow { DataContext = vm };

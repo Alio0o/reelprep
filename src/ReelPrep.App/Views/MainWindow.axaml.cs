@@ -46,7 +46,7 @@ public partial class MainWindow : Window
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        bool ok = Vm is { } vm && !(vm.IsDirect && vm.IsBusy) && !(vm.IsCompress && vm.Compress.IsBusy) && e.DataTransfer.Contains(DataFormat.File);
+        bool ok = Vm is { } vm && !(vm.IsDirect && vm.IsBusy) && !(vm.IsCompress && vm.Compress.IsBusy) && !(vm.IsCompare && vm.Versions.IsBusy) && e.DataTransfer.Contains(DataFormat.File);
         e.DragEffects = ok ? DragDropEffects.Link : DragDropEffects.None;
         if (Vm != null) Vm.IsDropTarget = ok;
         e.Handled = true;
@@ -182,7 +182,10 @@ public partial class MainWindow : Window
             return new ToolsWindow(tools).ShowDialog(this);
         };
         vm.KeptOriginalsDialog = kept => new KeptOriginalsWindow(kept).ShowDialog(this);
-        vm.Compress.PickFilesDialog = PickVideos;
+        vm.Compress.PickFilesDialog = () => PickVideos("Choose videos to compress");
+        vm.Versions.PickFilesDialog = () => PickVideos("Choose 2 to 4 versions of the same film");
+        vm.Versions.SideBySideDialog = pictures => { CompareWindow.Open(this, pictures); return Task.CompletedTask; };
+        Closed += (_, _) => vm.Versions.Close();
         vm.Compress.CompareDialog = (name, preview) => { CompareWindow.Open(this, name, preview); return Task.CompletedTask; };
         vm.OptionsDialog = main => OptionsWindow.Edit(this, main);
         vm.Activity.CollectionChanged += OnActivityChanged;
@@ -231,11 +234,11 @@ public partial class MainWindow : Window
         }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
-    private async Task<IReadOnlyList<string>> PickVideos()
+    private async Task<IReadOnlyList<string>> PickVideos(string title)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Choose videos to compress", AllowMultiple = true,
+            Title = title, AllowMultiple = true,
             FileTypeFilter = [new FilePickerFileType("Videos") { Patterns = [.. ReelPrep.Core.Scan.Scanner.VideoExtensions.Select(x => "*" + x)] }],
         });
         return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];

@@ -72,6 +72,54 @@ internal static class Program
         return 0;
     }
 
+    /// <summary>The Compare screen on the videos in <paramref name="films"/> (copied first), with the last step a delete.</summary>
+    private static int VersionsShots(MainWindow window, MainWindowViewModel vm, string films, string outDir)
+    {
+        var dir = Path.Join(outDir, "versions");
+        if (Directory.Exists(dir)) DeleteTree(dir);
+        CopyTree(films, dir);
+        vm.Page = "compare";
+        Save(window, outDir, "30-compare-empty");
+        Wait(vm.Versions.AddAsync([dir]));
+        Save(window, outDir, "31-compare-added");
+        SideBySide? side = null;
+        vm.Versions.SideBySideDialog = s => { side = s; return Task.CompletedTask; };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var run = vm.Versions.StartCommand.ExecuteAsync(null);
+        while (!run.IsCompleted && vm.Versions.Percent < 30) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        Save(window, outDir, "32-compare-working");
+        Wait(run);
+        Console.WriteLine($"Compared in {clock.Elapsed.TotalSeconds:0} s");
+        void Print()
+        {
+            foreach (var r in vm.Versions.Rows) Console.WriteLine($"{r.Place}. {r.Score,5} {r.Name} {r.Size} {(r.BestQuality ? "[best quality] " : "")}{(r.BestValue ? "[best value] " : "")}{r.ScoreDetail} | {r.Picture} | {r.Sound} | {r.Plex}");
+            Console.WriteLine($"{vm.Versions.Message} {vm.Versions.Error} {string.Join(" / ", vm.Versions.Notes)}");
+        }
+        Print();
+        Save(window, outDir, "33-compare-done");
+        window.Width = window.MinWidth;
+        Save(window, outDir, "33-compare-narrow");
+        window.Width = 1440;
+        clock.Restart();
+        Wait(vm.Versions.ShowSideBySideCommand.ExecuteAsync(null));
+        Console.WriteLine($"Pictures in {clock.Elapsed.TotalSeconds:0} s: {side?.Captions[0]}");
+        if (side != null)
+        {
+            var w = CompareWindow.Open(window, side);
+            Save(w, outDir, "34-compare-side");
+            w.Close();
+        }
+        // The last one marked as the original: measured again from the same scenes.
+        vm.Versions.OriginalIndex = vm.Versions.Choices.Count - 1;
+        while (vm.Versions.IsBusy) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        Print();
+        var last = vm.Versions.Rows[^1];
+        Wait(vm.Versions.DeleteCommand.ExecuteAsync(last));
+        Console.WriteLine($"{vm.Versions.Message} {vm.Versions.Error} Still there: {File.Exists(last.Path)}");
+        vm.Versions.Close();
+        return 0;
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--icon")
@@ -85,6 +133,7 @@ internal static class Program
             return AnalyzeOnly(Path.GetFullPath(args[1]));
         if (args.Length >= 2 && args[0] == "--originals")
             return OriginalsMode.Run(Path.GetFullPath(args[1]), args[2..]);
+        if (args.Length >= 3 && args[0] == "--versions") return VersionsMode.Run([.. args[1..].Select(Path.GetFullPath)]);
         if (args.Length >= 2 && args[0] == "--compress")
             return CompressMode.Run(Path.GetFullPath(args[1]), args[2..]);
         if (args.Length >= 3 && args[0] == "--run")
@@ -121,6 +170,7 @@ internal static class Program
 
         Save(window, outDir, "20-home");
         if (Environment.GetEnvironmentVariable("REELPREP_COMPRESS_SHOTS") is { Length: > 0 } films) return CompressShots(window, vm, films, outDir);
+        if (Environment.GetEnvironmentVariable("REELPREP_COMPARE_SHOTS") is { Length: > 0 } versions) return VersionsShots(window, vm, versions, outDir);
         vm.Page = "direct";
 
         // 0. Empty state.

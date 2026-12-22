@@ -14,7 +14,8 @@ and only then put in its place. When a file only needs new labels, it isn't copi
 
 ## What it does
 
-The start screen has a box per feature: **Plex Direct Play** for library folders, **Compress** for big new files.
+The start screen has a box per feature: **Plex Direct Play** for library folders, **Compress** for big new files,
+and **Compare** for choosing between versions of the same film.
 
 ![The start screen](docs/images/8-home.png)
 
@@ -35,6 +36,17 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
     straight away: your choice. Files that would hardly get smaller are skipped.
 
   ![Compress: the size, quality and what is lost for each file](docs/images/9-compress.png)
+
+- **Compare** (2 to 4 versions of the same film)
+  - Ranks them: the best gets 100, the others the share of its picture they keep (VMAF), with the size, sound, and
+    whether Plex plays each directly. Marks the **best quality** and the **best value**: the smallest file within 3
+    points of the best.
+  - Mark one as the original (your own disc copy), or let ReelPrep work out which is best from the fine detail each
+    one really has. A small picture blown up and sharpened doesn't fool it. Two that are too close to call are said to be.
+  - Finds the same scenes in each version, so they may start at a different time, have black bars or another size.
+    Different cuts, colours or HDR are pointed out, because they make a score less fair.
+  - **Side by side** shows the moments where they differ most, with a line you move.
+  - Only reads the files. Deleting one is a separate button that asks first.
 
 - **Plex Direct Play** (any video file)
   - The goal: every file plays in Plex without the server transcoding it (handy when Plex runs on a NAS).

@@ -262,7 +262,6 @@ public sealed partial class CompressViewModel : ObservableObject
     public async Task OpenedAsync()
     {
         if (_encoder != null) return;
-        Compressor.CleanUp();
         try { await ReadyAsync(); }
         catch (Exception ex) when (Expected(ex)) { Error = ex.Message; }
     }

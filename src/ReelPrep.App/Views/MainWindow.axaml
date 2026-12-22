@@ -153,6 +153,7 @@
                 <MenuItem Header="Home" Command="{Binding GoToCommand}" CommandParameter="home" />
                 <MenuItem Header="Plex Direct Play" Command="{Binding GoToCommand}" CommandParameter="direct" />
                 <MenuItem Header="Compress" Command="{Binding GoToCommand}" CommandParameter="compress" />
+                <MenuItem Header="Compare" Command="{Binding GoToCommand}" CommandParameter="compare" />
                 <Separator />
                 <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
                 <!-- Filled by the window (FillRecentMenu): one item per folder, then Clear -->
@@ -189,6 +190,7 @@
         <Panel>
         <v:HomeView IsVisible="{Binding IsHome}" />
         <v:CompressView DataContext="{Binding Compress}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsCompress}" />
+        <v:VersionsView DataContext="{Binding Versions}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsCompare}" />
         <DockPanel IsVisible="{Binding IsDirect}">
         <!-- Toolbar -->
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,1" Padding="12,8" Background="{DynamicResource RpBrandBar}">

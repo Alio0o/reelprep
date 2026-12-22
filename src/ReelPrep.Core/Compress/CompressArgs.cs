@@ -10,20 +10,22 @@ public static class CompressArgs
     private static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
     /// <summary>Deinterlace, HDR to normal colour, scale: everything that happens to the picture before encoding.</summary>
-    public static string Filters(CompressPlan p, EncoderInfo enc)
+    public static string Filters(CompressPlan p, EncoderInfo enc) => Filters(p.Video, p.Interlaced, p.Width, p.Height, p.Scales, enc);
+
+    public static string Filters(Track video, bool interlaced, int width, int height, bool scales, EncoderInfo enc)
     {
         var f = new List<string>();
-        if (p.Interlaced) f.Add("bwdif=mode=send_frame");
-        string size = $"{p.Width}:{p.Height}";
-        if (p.Video.IsHdr && enc.HdrOnGraphics)
-            f.Add($"libplacebo=w={p.Width}:h={p.Height}:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:tonemapping=bt.2390:format=yuv420p10le");
-        else if (p.Video.IsHdr)
+        if (interlaced) f.Add("bwdif=mode=send_frame");
+        string size = $"{width}:{height}";
+        if (video.IsHdr && enc.HdrOnGraphics)
+            f.Add($"libplacebo=w={width}:h={height}:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:tonemapping=bt.2390:format=yuv420p10le");
+        else if (video.IsHdr)
         {
-            var transfer = p.Video.ColorTransfer == "arib-std-b67" ? "arib-std-b67" : "smpte2084";
+            var transfer = video.ColorTransfer == "arib-std-b67" ? "arib-std-b67" : "smpte2084";
             f.Add($"scale={size}:flags=lanczos,setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc={transfer}:range=tv,"
                   + "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv");
         }
-        else if (p.Scales) f.Add($"scale={size}:flags=lanczos");
+        else if (scales) f.Add($"scale={size}:flags=lanczos");
         f.Add("format=yuv420p10le");
         return string.Join(",", f);
     }
@@ -174,8 +176,9 @@ public static class CompressArgs
     }
 
     /// <summary>Compares two clips frame by frame; the scores go to <paramref name="log"/> (a bare name: a Windows path's colon breaks ffmpeg's filter syntax).</summary>
-    public static List<string> Measure(string encoded, string reference, string log) =>
+    /// <param name="real">Adds a second score, "neg", that gives nothing for sharpening: only for detail that is really there.</param>
+    public static List<string> Measure(string encoded, string reference, string log, bool real = false) =>
         ["-hide_banner", "-nostdin", "-v", "error", "-i", encoded, "-i", reference, "-lavfi",
-         $"[0:v]format=yuv420p10le,setpts=N/24/TB[a];[1:v]format=yuv420p10le,setpts=N/24/TB[b];[a][b]libvmaf=log_fmt=json:log_path={log}:n_threads={Math.Clamp(Environment.ProcessorCount - 2, 2, 24)}",
+         $"[0:v]format=yuv420p10le,setpts=N/24/TB[a];[1:v]format=yuv420p10le,setpts=N/24/TB[b];[a][b]libvmaf={(real ? "model='version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg':" : "")}log_fmt=json:log_path={log}:n_threads={Math.Clamp(Environment.ProcessorCount - 2, 2, 24)}",
          "-f", "null", "-"];
 }

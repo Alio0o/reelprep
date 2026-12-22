@@ -46,25 +46,29 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Activity.Add($"{DateTime.Now:HH:mm:ss}  ReelPrep {Installer.Version} ready.");
         InitProgress();
         Compress = new CompressViewModel(this);
+        Versions = new VersionsViewModel(this);
     }
 
-    // ---------- the start screen and the two features ----------
+    // ---------- the start screen and the three features ----------
 
     public CompressViewModel Compress { get; }
 
-    /// <summary>"home", "direct" (Plex Direct Play) or "compress".</summary>
+    public VersionsViewModel Versions { get; }
+
+    /// <summary>"home", "direct" (Plex Direct Play), "compress" or "compare".</summary>
     [ObservableProperty] public partial string Page { get; set; } = "home";
 
     public bool IsHome => Page == "home";
     public bool IsDirect => Page == "direct";
     public bool IsCompress => Page == "compress";
-    /// <summary>Either feature is working on files.</summary>
-    public bool AnyBusy => IsBusy || Compress.IsBusy;
+    public bool IsCompare => Page == "compare";
+    /// <summary>Any feature is working on files.</summary>
+    public bool AnyBusy => IsBusy || Compress.IsBusy || Versions.IsBusy;
     public string DirectLastText => IsRunning ? "Running now" : IsAnalyzing ? "Analyzing now" : HasFolder ? $"Last: {FolderLabel}" : "Choose a folder to begin";
 
     internal void CompressBusyChanged() => Notify(nameof(AnyBusy));
 
-    partial void OnPageChanged(string value) => Notify(nameof(IsHome), nameof(IsDirect), nameof(IsCompress), nameof(DirectLastText));
+    partial void OnPageChanged(string value) => Notify(nameof(IsHome), nameof(IsDirect), nameof(IsCompress), nameof(IsCompare), nameof(DirectLastText));
 
     [RelayCommand]
     private void GoTo(string page) => Page = page;
@@ -78,12 +82,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (IsDirect) await RunTask();
         else if (IsCompress) await Compress.StartCommand.ExecuteAsync(null);
+        else if (IsCompare) await Versions.StartCommand.ExecuteAsync(null);
     }
 
     [RelayCommand]
     private void KeyStop()
     {
         if (IsCompress) Compress.StopCommand.Execute(null);
+        else if (IsCompare) Versions.StopCommand.Execute(null);
         else Stop();
     }
 
@@ -796,8 +802,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Shown over the window while a folder is dragged onto it.</summary>
     [ObservableProperty] public partial bool IsDropTarget { get; set; }
 
-    public string DropTitle => IsCompress ? "Drop to compress" : IsHome ? "Drop a folder or videos" : "Drop to open this folder";
-    public string DropHint => IsCompress ? "Videos, or a folder of them" : IsHome ? "A folder opens in Plex Direct Play, videos open in Compress" : "A file opens the folder it's in";
+    public string DropTitle => IsCompress ? "Drop to compress" : IsCompare ? "Drop to compare" : IsHome ? "Drop a folder or videos" : "Drop to open this folder";
+    public string DropHint => IsCompress ? "Videos, or a folder of them" : IsCompare ? "2 to 4 versions of the same film" : IsHome ? "A folder opens in Plex Direct Play, videos open in Compress" : "A file opens the folder it's in";
 
     partial void OnIsDropTargetChanged(bool value) => Notify(nameof(DropTitle), nameof(DropHint));
 
@@ -805,7 +811,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public void Drop(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0) return;
-        if (IsCompress || (IsHome && !Directory.Exists(paths[0]))) { Page = "compress"; _ = Compress.AddAsync(paths); }
+        if (IsCompare) _ = Versions.AddAsync(paths);
+        else if (IsCompress || (IsHome && !Directory.Exists(paths[0]))) { Page = "compress"; _ = Compress.AddAsync(paths); }
         else UseDropped(paths[0]);
     }
 
@@ -886,10 +893,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (!AnyBusy) return true;
         if (ConfirmDialog != null && !await ConfirmDialog("Stop and close?", IsRunning || Compress.IsBusy
                 ? "A file is being processed. Closing stops it: the unfinished new file is deleted and its original stays as it was. Files already done stay done."
-                : "Analyze is still reading files.", "Stop and close"))
+                : Versions.IsBusy ? "Compare is still measuring. It only reads your files, so nothing is lost." : "Analyze is still reading files.", "Stop and close"))
             return false;
         Stop();
         Compress.StopCommand.Execute(null);
+        Versions.StopCommand.Execute(null);
         return true;
     }
 

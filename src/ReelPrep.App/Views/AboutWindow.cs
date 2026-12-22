@@ -63,6 +63,7 @@ public sealed class AboutWindow : Window
             ("Subtitles", "keeps picture subtitles from turning on by themselves, or removes them."),
             ("Cleaner", "keeps the languages you want and tidies track names, titles and tags."),
             ("Compress", "shrinks Blu-rays, 4K and other big files, and measures how much quality is lost."),
+            ("Compare", "ranks different versions of the same film by picture quality, and finds the best value."),
         })
             tasks.Children.Add(new TextBlock
             {
