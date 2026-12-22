@@ -13,9 +13,7 @@ public sealed class AppSettings
 {
     public List<string> RecentFolders { get; set; } = [];
     public string? LastFolder { get; set; }
-    /// <summary>The task picked in the sidebar.</summary>
-    public string? TaskId { get; set; }
-    /// <summary>Per task, the tasks ticked to run after it on each file (by id), e.g. the light cleaner after the audio converter.</summary>
+    /// <summary>The steps ticked besides video and subtitles (by task id), under "plex-direct-play".</summary>
     public Dictionary<string, List<string>> AddOns { get; set; } = [];
     public CleanerOptions Cleaner { get; set; } = new();
     public AudioOptions Audio { get; set; } = new();

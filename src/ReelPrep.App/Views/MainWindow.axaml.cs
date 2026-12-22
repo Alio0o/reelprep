@@ -60,9 +60,23 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void OnRemoveRecent(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    /// <summary>File → Recent folders: one item per folder, then Clear. Plain items with click handlers, made again when the list changes.</summary>
+    private void FillRecentMenu()
     {
-        if (sender is Control { DataContext: string folder }) Vm?.RemoveRecentFolderCommand.Execute(folder);
+        if (Vm is not { } vm) return;
+        RecentMenu.Items.Clear();
+        foreach (var folder in vm.RecentFolders)
+        {
+            // A TextBlock, so an underscore in a folder's name isn't taken for a shortcut key.
+            var item = new MenuItem { Header = new TextBlock { Text = folder }, Tag = folder };
+            item.Click += (_, _) => vm.UseFolder(folder);
+            RecentMenu.Items.Add(item);
+        }
+        if (vm.HasRecentFolders) RecentMenu.Items.Add(new Separator());
+        var clear = new MenuItem { Header = "Clear recent folders" };
+        clear.Click += (_, _) => vm.ClearRecentFoldersCommand.Execute(null);
+        RecentMenu.Items.Add(clear);
+        RecentMenu.IsEnabled = vm.HasRecentFolders;
     }
 
     /// <summary>Closing during a run asks first. Never shuts the app down from in here (that recursed in HomeSync).</summary>
@@ -170,6 +184,9 @@ public partial class MainWindow : Window
         vm.KeptOriginalsDialog = kept => new KeptOriginalsWindow(kept).ShowDialog(this);
         vm.OptionsDialog = main => OptionsWindow.Edit(this, main);
         vm.Activity.CollectionChanged += OnActivityChanged;
+        // Afterwards, not at once: the list changes while an item of this very menu is being clicked.
+        vm.RecentFolders.CollectionChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(FillRecentMenu);
+        FillRecentMenu();
         vm.RunFileStarted += row => Avalonia.Threading.Dispatcher.UIThread.Post(() => FollowRow(row));
     }
 

@@ -19,7 +19,7 @@ internal static class RunMode
         var chain = new TaskChain(which switch
         {
             "audio" => [new ChainStep(new AudioConverterTask(), new AudioOptions())],
-            "plex" => [new ChainStep(new PlexCheckTask(), new PlexCheckOptions()), new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs"), AudioLanguages = (Flag(flags, "--audio-langs") ?? "eng").Split(",").ToList() })],
+            "plex" => [new ChainStep(new PlexCheckTask(), new PlexCheckOptions { PictureSubtitles = flags.Contains("--leave-pics") ? PictureSubtitles.Leave : PictureSubtitles.NotDefault }), new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs"), AudioLanguages = (Flag(flags, "--audio-langs") ?? "eng").Split(",").ToList() })],
             "plex-audio" => [new ChainStep(new PlexCheckTask(), new PlexCheckOptions()), new ChainStep(new AudioConverterTask(), new AudioOptions())],
             "chain" => [new ChainStep(new AudioConverterTask(), new AudioOptions()), new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs"), AudioLanguages = (Flag(flags, "--audio-langs") ?? "eng").Split(",").ToList() })],
             _ => [new ChainStep(new LightCleanerTask(), new CleanerOptions { RemoveOtherSubtitles = !flags.Contains("--keep-subs"), AudioLanguages = (Flag(flags, "--audio-langs") ?? "eng").Split(",").ToList() })],

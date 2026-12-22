@@ -153,7 +153,7 @@ public sealed class TaskChain
         else
         {
             action = FileAction.NoChange;
-            why = "Nothing to do for any of the tasks";
+            why = "Nothing to do";
         }
         var last = changing.Count > 0 ? changing[^1].s : null;
         // The Plex check looks at the file as it will be once every step is done: audio the converter fixes, or

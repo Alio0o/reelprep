@@ -27,15 +27,6 @@
         <Style Selector="ListBox.tree > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource RpAccentSoft}" />
         </Style>
-        <Style Selector="ListBox.side > ListBoxItem">
-            <Setter Property="Padding" Value="8,6" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Margin" Value="0,1" />
-        </Style>
-        <Style Selector="ListBox.side > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource RpSelected}" />
-            <Setter Property="Foreground" Value="{DynamicResource RpText}" />
-        </Style>
         <Style Selector="Border.step">
             <Setter Property="Background" Value="{DynamicResource RpAccent}" />
             <Setter Property="CornerRadius" Value="8" />
@@ -159,7 +150,8 @@
         <Menu DockPanel.Dock="Top" Padding="6,2" Background="{DynamicResource RpBrandBar}">
             <MenuItem Header="_File">
                 <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
-                <MenuItem Header="Clear recent folders" Command="{Binding ClearRecentFoldersCommand}" IsEnabled="{Binding HasRecentFolders}" />
+                <!-- Filled by the window (FillRecentMenu): one item per folder, then Clear -->
+                <MenuItem x:Name="RecentMenu" Header="Recent folders" />
                 <MenuItem Header="Forget saved analyses and analyze afresh…" Command="{Binding ForgetAnalysesCommand}" />
                 <MenuItem Header="Open the folder in Explorer" Command="{Binding OpenFolderCommand}" />
                 <Separator />
@@ -193,8 +185,10 @@
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,1" Padding="12,8" Background="{DynamicResource RpBrandBar}">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Image Source="/Assets/logo-64.png" Width="28" Height="28" />
+                    <TextBlock Text="ReelPrep" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource RpAccent}" VerticalAlignment="Center" Margin="2,0,14,0" />
                     <Button Classes="tool" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding CanAnalyze}"
-                            ToolTip.Tip="Read every video in the folder and show what the task would change. Changes nothing. (F5)">
+                            ToolTip.Tip="Read every video in the folder and show what would change. Changes nothing. (F5)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Path Classes="icon" Data="{StaticResource IconSearch}" />
                             <TextBlock Text="Analyze" />
@@ -241,72 +235,9 @@
             </Grid>
         </Border>
 
-        <Grid ColumnDefinitions="262,*">
-            <!-- Sidebar: tasks and recent folders -->
-            <Border Background="{DynamicResource RpPanel}" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,0,1,0">
-                <DockPanel Margin="8,10">
-                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="9" Margin="6,2,0,14">
-                        <Image Source="/Assets/logo-64.png" Width="30" Height="30" />
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="ReelPrep" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource RpAccent}" />
-                            <TextBlock Classes="muted" Text="Video library tidy-up" FontSize="11" />
-                        </StackPanel>
-                    </StackPanel>
-                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Tasks" Margin="8,0,0,6" />
-                    <ListBox DockPanel.Dock="Top" Classes="side" ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}"
-                             Background="Transparent" IsEnabled="{Binding !IsBusy}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:TaskCard">
-                                <Grid ColumnDefinitions="Auto,*">
-                                    <Panel Width="18" Margin="0,2,9,0" VerticalAlignment="Top">
-                                        <Path Classes="icon accent" Data="{StaticResource IconPlexCheck}" IsVisible="{Binding IsPlex}" />
-                                        <Path Classes="icon accent" Data="{StaticResource IconBroom}" IsVisible="{Binding IsCleaner}" />
-                                        <Path Classes="icon accent" Data="{StaticResource IconSpeaker}" IsVisible="{Binding IsAudio}" />
-                                    </Panel>
-                                    <StackPanel Grid.Column="1" Spacing="1">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                        <TextBlock Classes="muted" Text="{Binding Description}" FontSize="11" TextWrapping="Wrap" />
-                                        <Border Classes="step" HorizontalAlignment="Left" Margin="0,3,0,0"
-                                                IsVisible="{Binding AlsoText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                            <TextBlock Text="{Binding AlsoText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource RpOnAccent}" />
-                                        </Border>
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <DockPanel DockPanel.Dock="Top" Margin="8,16,4,6">
-                        <Button DockPanel.Dock="Right" Classes="link" Content="Clear" FontSize="12" Command="{Binding ClearRecentFoldersCommand}"
-                                IsVisible="{Binding HasRecentFolders}" ToolTip.Tip="Empty the recent folders list (the open folder stays open)" />
-                        <TextBlock Classes="muted" Text="Recent folders" />
-                    </DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="8,0,4,0" IsVisible="{Binding !HasRecentFolders}"
-                               Text="None yet. Choose a folder, or drag one from Explorer onto this window." />
-                    <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="4,8,4,0">
-                        <Button Classes="link" Content="Choose a folder…" Command="{Binding ChooseFolderCommand}" />
-                        <Button Classes="link" Content="Kept originals…" Command="{Binding OpenKeptOriginalsCommand}" />
-                        <Button Classes="link" Content="External tools…" Command="{Binding OpenToolsCommand}" />
-                    </StackPanel>
-                    <ItemsControl ItemsSource="{Binding RecentFolders}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="x:String">
-                                <Button Classes="link" Margin="8,3" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UseRecentCommand}"
-                                        CommandParameter="{Binding}" ToolTip.Tip="{Binding}" Foreground="{DynamicResource RpSecondary}">
-                                    <Button.ContextMenu>
-                                        <ContextMenu>
-                                            <MenuItem Header="Remove from this list" Click="OnRemoveRecent" />
-                                        </ContextMenu>
-                                    </Button.ContextMenu>
-                                    <TextBlock Text="{Binding}" TextTrimming="PrefixCharacterEllipsis" FontSize="12" />
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </DockPanel>
-            </Border>
-
+        <Panel>
             <!-- Main panel -->
-            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto,170" Margin="12,10,12,0">
+            <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,170" Margin="12,10,12,0">
                 <!-- Banners -->
                 <StackPanel Grid.Row="0">
                     <Border Classes="banner warning" IsVisible="{Binding HasMissingTools}">
@@ -327,14 +258,13 @@
                 <!-- Task options (hidden while busy, when the progress card takes its place) -->
                 <Border Grid.Row="1" Classes="panel" Margin="0,0,0,8" IsVisible="{Binding !IsBusy}">
                     <Grid ColumnDefinitions="*,24,Auto">
-                        <!-- The picked task's options, then what it takes along, then their options -->
                         <StackPanel Spacing="12">
                         <!-- One row per kind of work, each with its on/off tick and a summary; click a row to see its options (one open at a time) -->
-                        <TextBlock Classes="label" Text="WHAT HAPPENS TO EACH FILE" Margin="0,0,0,4" ToolTip.Tip="{Binding TaskSummary}" />
+                        <TextBlock Classes="label" Text="WHAT HAPPENS TO EACH FILE" Margin="0,0,0,4" />
                         <StackPanel Spacing="0">
 
                         <!-- Video -->
-                        <Border Classes="section" IsVisible="{Binding ShowVideoSection}">
+                        <Border Classes="section">
                             <StackPanel>
                                 <Grid ColumnDefinitions="Auto,*">
                                     <CheckBox IsChecked="{Binding ConvertVideo}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Convert video Plex can’t play" />
@@ -359,10 +289,10 @@
                         </Border>
 
                         <!-- Audio -->
-                        <Border Classes="section" IsVisible="{Binding ShowAudioSection}">
+                        <Border Classes="section">
                             <StackPanel>
                                 <Grid ColumnDefinitions="Auto,*">
-                                    <CheckBox IsChecked="{Binding AudioOn}" IsEnabled="{Binding AudioCanTurnOff}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Run the audio converter on each file" />
+                                    <CheckBox IsChecked="{Binding AudioOn}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Convert audio Plex can’t play" />
                                     <Button Grid.Column="1" Classes="sectionhead" Command="{Binding ToggleSectionCommand}" CommandParameter="audio">
                                         <Grid ColumnDefinitions="96,*,Auto">
                                             <TextBlock Text="Audio" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -394,7 +324,7 @@
                         </Border>
 
                         <!-- Subtitles -->
-                        <Border Classes="section" IsVisible="{Binding ShowSubtitlesSection}">
+                        <Border Classes="section">
                             <StackPanel>
                                 <Grid ColumnDefinitions="Auto,*">
                                     <CheckBox IsChecked="{Binding SubtitlesOn}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Do something about picture subtitles" />
@@ -425,10 +355,10 @@
                         </Border>
 
                         <!-- Cleaner -->
-                        <Border Classes="section last" IsVisible="{Binding ShowCleanerSection}">
+                        <Border Classes="section last">
                             <StackPanel>
                                 <Grid ColumnDefinitions="Auto,*">
-                                    <CheckBox IsChecked="{Binding CleanerOn}" IsEnabled="{Binding CleanerCanTurnOff}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Run the light cleaner on each file" />
+                                    <CheckBox IsChecked="{Binding CleanerOn}" MinWidth="0" Margin="0,0,4,0" ToolTip.Tip="Keep only your languages, tidy names, titles and tags" />
                                     <Button Grid.Column="1" Classes="sectionhead" Command="{Binding ToggleSectionCommand}" CommandParameter="cleaner">
                                         <Grid ColumnDefinitions="96,*,Auto">
                                             <TextBlock Text="Cleaner" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -585,7 +515,7 @@
 
                 <!-- Before the first analyze -->
                 <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14" IsVisible="{Binding ShowEmptyState}">
-                    <TextBlock Classes="h" Text="{Binding ChainName}" HorizontalAlignment="Center" />
+                    <TextBlock Classes="h" Text="Get a folder ready for Plex Direct Play" HorizontalAlignment="Center" />
                     <StackPanel Spacing="8">
                         <TextBlock Classes="secondary" FontSize="15" Text="1.  Choose a folder: a drive, a USB disk or a NAS share" />
                         <TextBlock Classes="secondary" FontSize="15" Text="2.  Press Analyze (F5). Nothing is changed yet" />
@@ -848,7 +778,7 @@
                     </TabItem>
                 </TabControl>
             </Grid>
-        </Grid>
+        </Panel>
     </DockPanel>
     <!-- Drop zone: shown while a folder is dragged over the window -->
     <Border IsVisible="{Binding IsDropTarget}" IsHitTestVisible="False" Background="#F2141A20" Margin="10"

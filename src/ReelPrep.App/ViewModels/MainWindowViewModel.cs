@@ -10,43 +10,6 @@ using ReelPrep.Core.Tools;
 
 namespace ReelPrep.App.ViewModels;
 
-/// <summary>A task in the sidebar. One is picked; it can take later tasks along (its <see cref="AddOns"/>).</summary>
-public sealed partial class TaskCard(IMediaTask task, string icon, object options) : ObservableObject
-{
-    public IMediaTask Task { get; } = task;
-    public object Options { get; } = options;
-    public string Icon { get; } = icon;
-    public string Name => Task.Name;
-    public string Description => Task.Description;
-    public bool IsCleaner => Icon == "broom";
-    public bool IsAudio => Icon == "audio";
-    public bool IsPlex => Icon == "plex";
-
-    /// <summary>Tasks this one can run on each file after its own work ("Then run the light cleaner").</summary>
-    public List<AddOnChoice> AddOns { get; } = [];
-    public bool HasAddOns => AddOns.Count > 0;
-
-    /// <summary>"Then: Light cleaner", under the name in the sidebar when an add-on is ticked.</summary>
-    public string AlsoText => AddOns.Where(a => a.IsOn).Select(a => a.Card.Name).ToList() is { Count: > 0 } on ? "Then: " + string.Join(", then ", on) : "";
-
-    internal void NotifyAlso() => OnPropertyChanged(nameof(AlsoText));
-}
-
-/// <summary>A tick box in a task's options: run another task on each file afterwards.</summary>
-public sealed partial class AddOnChoice(TaskCard owner, TaskCard card) : ObservableObject
-{
-    public TaskCard Owner { get; } = owner;
-    public TaskCard Card { get; } = card;
-    public string Label => $"Then run the {Core.Tasks.TaskChain.InProse(Card.Name)} on each file";
-    public string Hint => Card.Description + " Its options are below.";
-
-    internal Action<AddOnChoice>? Changed { get; set; }
-
-    [ObservableProperty] public partial bool IsOn { get; set; }
-
-    partial void OnIsOnChanged(bool value) => Changed?.Invoke(this);
-}
-
 /// <summary>A language that can be ticked to keep.</summary>
 public sealed partial class LanguageChoice(string code, string label) : ObservableObject
 {
@@ -63,6 +26,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
 {
     private CancellationTokenSource? _cts;
     private bool _loadingTasks;
+    private readonly PlexCheckTask _video = new();
+    private readonly AudioConverterTask _audioTask = new();
+    private readonly LightCleanerTask _cleanerTask = new();
+    private bool _audioOn, _cleanerOn;
 
     public MainWindowViewModel()
     {
@@ -72,7 +39,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Audio = Settings.Audio.Clone();
         PlexCheck = Settings.PlexCheck.Clone();
         Run = Settings.Run.Clone();
-        LoadTasks();
+        LoadSteps();
         Folder = Settings.LastFolder ?? "";
         foreach (var f in Settings.RecentFolders) RecentFolders.Add(f);
         RecentFolders.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentFolders));
@@ -80,31 +47,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         InitProgress();
     }
 
-    private void LoadTasks()
+    private void LoadSteps()
     {
         _loadingTasks = true;
-        var cards = new List<TaskCard>
-        {
-            new(new PlexCheckTask(), "plex", PlexCheck),
-            new(new LightCleanerTask(), "broom", Cleaner),
-            new(new AudioConverterTask(), "audio", Audio),
-        };
-        foreach (var c in cards)
-        {
-            foreach (var t in TaskCatalog.AddOnsFor(c.Task))
-            {
-                if (cards.FirstOrDefault(x => x.Task.Id == t.Id) is not { } other) continue;
-                var addOn = new AddOnChoice(c, other)
-                {
-                    // Plex Direct Play does everything unless told otherwise: the audio converter and the cleaner are on.
-                    IsOn = Settings.AddOns.TryGetValue(c.Task.Id, out var on) ? on.Contains(t.Id) : c.Task is PlexCheckTask,
-                    Changed = AddOnChanged,
-                };
-                c.AddOns.Add(addOn);
-            }
-            Tasks.Add(c);
-        }
-        SelectedTask = Tasks.FirstOrDefault(c => c.Task.Id == Settings.TaskId) ?? Tasks[0];
+        // Everything is on unless told otherwise.
+        bool saved = Settings.AddOns.TryGetValue(_video.Id, out var on);
+        _audioOn = !saved || on!.Contains(_audioTask.Id);
+        _cleanerOn = !saved || on!.Contains(_cleanerTask.Id);
         LoadLanguages(AudioLanguageChoices, Cleaner.AudioLanguages);
         LoadLanguages(SubtitleLanguageChoices, Cleaner.SubtitleLanguages);
         _loadingTasks = false;
@@ -112,7 +61,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public AppSettings Settings { get; }
     public ToolSet Tools { get; }
-    public ObservableCollection<TaskCard> Tasks { get; } = [];
     public ObservableCollection<string> RecentFolders { get; } = [];
     public ObservableCollection<string> Activity { get; } = [];
     public CleanerOptions Cleaner { get; }
@@ -137,8 +85,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] public partial bool IsRunning { get; set; }
     [ObservableProperty] public partial string? ReportDir { get; set; }
 
-    /// <summary>The picked task, then the add-ons ticked in its options: what Analyze plans and Run carries out on each file.</summary>
-    public TaskChain Chain => new(new[] { SelectedTask }.Concat(SelectedTask.AddOns.Where(a => a.IsOn).Select(a => a.Card)).Select(c => new ChainStep(c.Task, c.Options)));
+    /// <summary>What Analyze plans and Run carries out on each file: video and picture subtitles, then the audio and the cleaner when they're on.</summary>
+    public TaskChain Chain
+    {
+        get
+        {
+            var steps = new List<ChainStep> { new(_video, PlexCheck) };
+            if (_audioOn) steps.Add(new(_audioTask, Audio));
+            if (_cleanerOn) steps.Add(new(_cleanerTask, Cleaner));
+            return new TaskChain(steps);
+        }
+    }
     public bool IsBusy => IsAnalyzing || IsRunning;
     public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
     public bool FolderIsNetwork => HasFolder && Paths.IsNetwork(Folder);
@@ -148,14 +105,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool ShowEmptyState => Results == null && !IsBusy;
     public bool CanAnalyze => HasFolder && !IsBusy;
     public bool CanRun => Results != null && !IsBusy && Results.ToRun().Count > 0;
-    /// <summary>Show a task's options: it's picked, or ticked to run after the picked one.</summary>
-    public bool IsCleaner => Chain.Steps.Any(s => s.Task is LightCleanerTask);
-    public bool IsAudio => Chain.Steps.Any(s => s.Task is AudioConverterTask);
-    public bool IsPlexCheck => Chain.Steps.Any(s => s.Task is PlexCheckTask);
-    public bool IsChain => !Chain.IsSingle;
-    /// <summary>The light cleaner's heading, which says when it runs as an add-on.</summary>
-    public string CleanerHeading => SelectedTask.IsCleaner ? "LIGHT CLEANER" : "LIGHT CLEANER · AFTERWARDS, ON EACH FILE";
-    public string ChainName => Chain.Name;
     public bool HasReport => ReportDir != null;
 
     partial void OnFolderChanged(string value) => Notify(nameof(HasFolder), nameof(FolderIsNetwork), nameof(FolderLabel), nameof(FolderSubtitle), nameof(CanAnalyze), nameof(ReadThroughHint));
@@ -171,38 +120,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ResultsChanged();
     }
 
-    // ---------- which task, and what it takes along ----------
+    // ---------- which steps are on ----------
 
-    /// <summary>The picked task. What runs is it, then its ticked add-ons (<see cref="Chain"/>).</summary>
-    [ObservableProperty] public partial TaskCard SelectedTask { get; set; }
-
-    partial void OnSelectedTaskChanged(TaskCard value)
+    /// <summary>Turns the audio and cleaner steps on or off together (the screenshot tool uses it).</summary>
+    public void ChooseSteps(bool audio, bool cleaner)
     {
-        if (!_loadingTasks) TasksChanged();
-    }
-
-    /// <summary>Picks the first task and ticks the others as its add-ons (the screenshot tool uses it).</summary>
-    public void ChooseTasks(params Type[] order)
-    {
-        _loadingTasks = true;
-        SelectedTask = Tasks.First(c => c.Task.GetType() == order[0]);
-        foreach (var a in SelectedTask.AddOns) a.IsOn = order.Skip(1).Contains(a.Card.Task.GetType());
-        _loadingTasks = false;
+        if (audio == _audioOn && cleaner == _cleanerOn) return;
+        (_audioOn, _cleanerOn) = (audio, cleaner);
         TasksChanged();
-    }
-
-    private void AddOnChanged(AddOnChoice choice)
-    {
-        choice.Owner.NotifyAlso();
-        if (!_loadingTasks) TasksChanged();
     }
 
     private void TasksChanged()
     {
-        Settings.TaskId = SelectedTask.Task.Id;
-        foreach (var c in Tasks.Where(c => c.HasAddOns)) Settings.AddOns[c.Task.Id] = c.AddOns.Where(a => a.IsOn).Select(a => a.Card.Task.Id).ToList();
+        var on = new List<string>();
+        if (_audioOn) on.Add(_audioTask.Id);
+        if (_cleanerOn) on.Add(_cleanerTask.Id);
+        Settings.AddOns[_video.Id] = on;
         Settings.Save();
-        // Other tasks plan differently: the files are planned again from what was read before (no file is read), or,
+        // Other steps plan differently: the files are planned again from what was read before (no file is read), or,
         // when a new step needs something never read, analyzed again (only new or changed files are read then).
         if (Results != null && Results.Chain.Id != Chain.Id)
         {
@@ -212,7 +147,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             else BringBackAnalysis();
         }
         else if (Results == null) BringBackAnalysis();
-        Notify(nameof(IsCleaner), nameof(IsAudio), nameof(IsPlexCheck), nameof(IsChain), nameof(ChainName), nameof(MissingToolsText), nameof(HasMissingTools), nameof(TaskSummary), nameof(CleanerHeading));
+        Notify(nameof(MissingToolsText), nameof(HasMissingTools));
         NotifySections();
     }
 
@@ -239,10 +174,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     private void ResultsChanged() => Notify(nameof(CanRun), nameof(SummaryText), nameof(SummaryDetail));
-
-    public string TaskSummary => IsChain
-        ? $"Each file goes through {Chain.Name}: each step works on the result of the one before, and the original is replaced once, at the end."
-        : Chain.First.Description;
 
     // ---------- task options (changes re-plan the analyzed files at once) ----------
 
@@ -400,26 +331,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void ToggleSection(string name) => OpenSection = OpenSection == name ? null : name;
 
-    private AddOnChoice? AddOnFor<T>() => SelectedTask.AddOns.FirstOrDefault(a => a.Card.Task is T);
-
-    public bool ShowVideoSection => SelectedTask.IsPlex;
-    public bool ShowSubtitlesSection => SelectedTask.IsPlex;
-    public bool ShowAudioSection => SelectedTask.IsAudio || AddOnFor<AudioConverterTask>() != null;
-    public bool ShowCleanerSection => SelectedTask.IsCleaner || AddOnFor<LightCleanerTask>() != null;
-    /// <summary>The picked task itself is always on; a task it takes along can be ticked off.</summary>
-    public bool AudioCanTurnOff => !SelectedTask.IsAudio;
-    public bool CleanerCanTurnOff => !SelectedTask.IsCleaner;
-
     public bool AudioOn
     {
-        get => SelectedTask.IsAudio || AddOnFor<AudioConverterTask>()?.IsOn == true;
-        set { if (AddOnFor<AudioConverterTask>() is { } a) { a.IsOn = value; if (value) OpenSection = "audio"; } }
+        get => _audioOn;
+        set { if (value == _audioOn) return; ChooseSteps(value, _cleanerOn); if (value) OpenSection = "audio"; }
     }
 
     public bool CleanerOn
     {
-        get => SelectedTask.IsCleaner || AddOnFor<LightCleanerTask>()?.IsOn == true;
-        set { if (AddOnFor<LightCleanerTask>() is { } a) { a.IsOn = value; if (value) OpenSection = "cleaner"; } }
+        get => _cleanerOn;
+        set { if (value == _cleanerOn) return; ChooseSteps(_audioOn, value); if (value) OpenSection = "cleaner"; }
     }
 
     public bool SubtitlesOn
@@ -478,8 +399,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    private void NotifySections() => Notify(nameof(ShowVideoSection), nameof(ShowSubtitlesSection), nameof(ShowAudioSection), nameof(ShowCleanerSection),
-        nameof(AudioCanTurnOff), nameof(CleanerCanTurnOff), nameof(AudioOn), nameof(CleanerOn), nameof(SubtitlesOn), nameof(ConvertVideo),
+    private void NotifySections() => Notify(nameof(AudioOn), nameof(CleanerOn), nameof(SubtitlesOn), nameof(ConvertVideo),
         nameof(VideoSummary), nameof(AudioSummary), nameof(SubtitlesSummary), nameof(CleanerSummary));
 
     public IReadOnlyList<string> VideoFormats { get; } = ["H.264 (plays everywhere, browsers too)", "H.265 (smaller; some browsers transcode it)"];
@@ -554,7 +474,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             var missing = Chain.AnalyzeTools.Concat(Chain.RunTools).Distinct().Where(t => !Tools.Has(t)).Select(t => ToolLocator.Package(t)).Distinct()
                 .Select(ToolLocator.PackageName).ToList();
-            return missing.Count == 0 ? "" : $"The {Chain.ProseName} needs {string.Join(" and ", missing)}, which isn't installed.";
+            return missing.Count == 0 ? "" : $"ReelPrep needs {string.Join(" and ", missing)}, which isn't installed.";
         }
     }
 
@@ -607,13 +527,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var picker = new FolderPickerViewModel(Folder, Settings.RecentFolders);
         if (!await FolderPickerDialog(picker) || string.IsNullOrWhiteSpace(picker.Path)) return;
         UseFolder(picker.Path);
-    }
-
-    [RelayCommand]
-    private void UseRecent(object? folder)
-    {
-        // Anything but a folder path (a menu item checking the command before it has its folder) is ignored.
-        if (folder is string path && path.Length > 0) UseFolder(path);
     }
 
     public void UseFolder(string folder)
@@ -696,7 +609,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             _cts.Dispose();
             _cts = null;
         }
-        // The task was changed while this ran: show the analysis for the task picked now.
+        // The steps were changed while this ran: show the analysis for the ones picked now.
         if (Results != null && Results.Chain.Id != Chain.Id) { Results = null; BringBackAnalysis(); }
     }
 
@@ -729,7 +642,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 ? $"• Replaced originals are kept in .reelprep\\originals in {Folder} (deleted after {Settings.KeepDays} days, or when you empty them)."
                 : "• Replaced originals are deleted as soon as the new file is checked and in place.");
             if (FolderIsNetwork && rewrite > 0) lines.Add("• This folder is on the network: every rewritten file travels to this PC and back.");
-            if (!await ConfirmDialog($"{chain.Name}: change {Format.Plural(files.Count, "file")}?", string.Join("\n", lines), "Run")) return;
+            if (!await ConfirmDialog($"Change {Format.Plural(files.Count, "file")}?", string.Join("\n", lines), "Run")) return;
         }
 
         Error = null;
@@ -836,17 +749,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RecentFolders.Clear();
         OnPropertyChanged(nameof(HasRecentFolders));
         Log($"Cleared {Format.Plural(n, "recent folder")}.");
-    }
-
-    /// <summary>Takes one folder off the recent folders list.</summary>
-    [RelayCommand]
-    private void RemoveRecentFolder(object? folder)
-    {
-        if (folder is not string path) return;
-        Settings.RecentFolders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
-        Settings.Save();
-        RecentFolders.Remove(path);
-        OnPropertyChanged(nameof(HasRecentFolders));
     }
 
     /// <summary>Shown over the window while a folder is dragged onto it.</summary>

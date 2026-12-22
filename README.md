@@ -12,12 +12,12 @@ and only then put in its place. When a file only needs new labels, it isn't copi
 > **Status: early (0.1).** Tested with automated tests that run the real tools on generated test videos. Try it on a
 > copy of a few files first.
 
-## Tasks
+## What it does
 
-- **Plex Direct Play** (any video file; the top task)
+- **Plex Direct Play** (any video file)
   - The goal: every file plays in Plex without the server transcoding it (handy when Plex runs on a NAS).
-  - Takes the audio converter and the light cleaner along, both on by default, so one run converts audio Plex can't
-    play directly and cleans the tracks. Their options are the same as when they run on their own.
+  - One run does everything that's ticked: **Video**, **Audio**, **Subtitles** and **Cleaner**. Untick what you don't
+    want; to only clean a folder, leave just Cleaner ticked.
   - Then checks each file as it will be after those steps and lists the ones Plex would still transcode under
     **Won't direct play**, with the reason: old video (MPEG-2, VC-1, XviD/DivX, WMV), 10-bit H.264, AV1, video bigger
     than 4K, AVI and other containers, audio left unconverted, and picture subtitles (PGS, VobSub) that turn on by
@@ -38,7 +38,7 @@ and only then put in its place. When a file only needs new labels, it isn't copi
 
   ![Plex Direct Play after Analyze: the files that would still transcode, and why](docs/images/7-plex-direct-play.png)
 
-- **Light cleaner** (any video file)
+- **Cleaner** (any video file)
   - Keeps the audio in the languages you pick and the subtitles in the languages you pick (English by default; tick
     several, e.g. English and Hindi), and removes the rest. Files with none of your audio languages keep all their
     audio. Optionally keeps the original-language audio as well, for dubbed films.
@@ -56,7 +56,7 @@ and only then put in its place. When a file only needs new labels, it isn't copi
     (by ffmpeg, nothing re-encoded) only when tracks are removed; an MP4 that would only get new labels, title or
     tags is left as it is, since that would mean copying the whole file. Other formats (AVI, TS, WebM…) become MKV.
   - Files that are already clean are left alone.
-- **Audio converter** (MKV, MP4, M4V)
+- **Audio** (MKV, MP4, M4V)
   - **Smart Plex** (default): AAC, AC3, E-AC3 and MP3 are kept as they are, at any channels or bitrate: every Plex
     player plays them directly. Everything else (Opus, Vorbis, DTS, TrueHD, FLAC, PCM…) is converted: stereo → AAC
     256k, surround → AC3 640k (7.1 is mixed to 5.1). Or all AAC stereo, all AC3, or your own bitrate.
@@ -64,11 +64,7 @@ and only then put in its place. When a file only needs new labels, it isn't copi
   - Video, subtitles, chapters and fonts are copied untouched. Stale titles like "DTS 5.1" on a converted track are
     cleared ("Commentary" is kept).
 
-### The light cleaner after another task
-
-A task can take the tasks after it along: in the audio converter's options, tick **Then run the light cleaner on
-each file**, and each file is converted, then cleaned (with the light cleaner's options, shown below the tick box).
-The light cleaner still runs on its own for folders that need no conversion.
+### Several steps on each file
 
 - **Analyze shows every step** under each file: step 1 planned on the file as it is, step 2 on what step 1 will leave.
   Track choices can be changed per step. When the run gets to a step, it is planned again on the real result of the
@@ -76,9 +72,9 @@ The light cleaner still runs on its own for folders that need no conversion.
 - **Your original is replaced once, at the end.** The steps work one after the other on a copy in `.reelprep\work`;
   only when the last step's result has passed its check does it replace the original (which is kept, if that's your
   choice: the true original, not an in-between file). If a step fails, the original stays exactly as it was.
-- Files the audio converter skips (AVI, or nothing to convert) are still cleaned.
+- Files one step has nothing to do for still go through the others.
 
-![The audio converter with the light cleaner afterwards: each file shows its two steps](docs/images/6-chain-analyzed.png)
+![Each file shows its steps](docs/images/6-chain-analyzed.png)
 
 ## How it keeps your files safe
 
@@ -102,8 +98,8 @@ The light cleaner still runs on its own for folders that need no conversion.
 ## What you need
 
 - Windows 10 or 11 (x64 or ARM64).
-- [MKVToolNix](https://mkvtoolnix.download) for the light cleaner and [FFmpeg](https://www.gyan.dev/ffmpeg/builds/)
-  for the audio converter. ReelPrep finds them where they are installed, or installs them for you with winget
+- [MKVToolNix](https://mkvtoolnix.download) for the cleaner and [FFmpeg](https://www.gyan.dev/ffmpeg/builds/)
+  for video and audio. ReelPrep finds them where they are installed, or installs them for you with winget
   (**Tools → External tools → Install**). Both are free; they run as separate programs.
 
 ## Install
@@ -114,11 +110,11 @@ uninstall it. No admin rights needed. `ReelPrep.exe --install` and `--uninstall`
 
 ## Using it
 
-1. **Choose a folder**: a drive, a USB disk, or a NAS share (found on the network, or type `\\server\share`). Or drag a folder from Explorer onto the window. Recent folders are listed on the left; **Clear** (or File → Clear recent folders) empties the list, and right-click → Remove takes off one.
-2. Pick a task and press **Analyze** (F5). The summary says how many files need a rewrite, how many only a header
+1. **Choose a folder**: a drive, a USB disk, or a NAS share (found on the network, or type `\\server\share`). Or drag a folder from Explorer onto the window. Folders you used before are under **File → Recent folders**, where you can also clear the list.
+2. Tick what should happen to each file and press **Analyze** (F5). The summary says how many files need a rewrite, how many only a header
    edit, how many have audio to convert, and how much will be written.
    ReelPrep saves what it found on this PC (`%LOCALAPPDATA%\ReelPrep\cache`, never on the NAS), so analyzing again only reads
-   new or changed files, and a folder's analysis comes back by itself when you reopen ReelPrep, switch task or pick the
+   new or changed files, and a folder's analysis comes back by itself when you reopen ReelPrep, tick a step or pick the
    folder again. A file not seen for about 6 months is forgotten; File → **Forget saved analyses and analyze afresh**
    starts over.
 3. Look through the tree, change anything you like, and press **Run** (F7). Each file shows its own progress; **Stop**

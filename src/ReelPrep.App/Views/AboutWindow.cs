@@ -56,11 +56,17 @@ public sealed class AboutWindow : Window
         close.Click += (_, _) => Close();
 
         var tasks = new StackPanel { Spacing = 4 };
-        foreach (var t in TaskCatalog.All)
+        foreach (var (name, what) in new[]
+        {
+            ("Video", "converts video Plex can't play, such as XviD and MPEG-2, at about the same bitrate."),
+            ("Audio", "converts audio Plex has to transcode, such as Opus and DTS, to AAC or AC3."),
+            ("Subtitles", "keeps picture subtitles from turning on by themselves, or removes them."),
+            ("Cleaner", "keeps the languages you want and tidies track names, titles and tags."),
+        })
             tasks.Children.Add(new TextBlock
             {
                 TextWrapping = TextWrapping.Wrap, FontSize = 12,
-                Inlines = { new Avalonia.Controls.Documents.Run(t.Name + ": ") { FontWeight = FontWeight.SemiBold }, new Avalonia.Controls.Documents.Run(t.Description) },
+                Inlines = { new Avalonia.Controls.Documents.Run(name + ": ") { FontWeight = FontWeight.SemiBold }, new Avalonia.Controls.Documents.Run(what) },
             });
 
         var header = new StackPanel

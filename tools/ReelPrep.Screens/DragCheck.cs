@@ -19,7 +19,7 @@ internal static class DragCheck
 {
     public static int Run(Window window, MainWindowViewModel vm, string media, string outDir)
     {
-        vm.ChooseTasks(typeof(LightCleanerTask));
+        vm.ChooseSteps(audio: false, cleaner: true);
         int bad = MenuCheck(window, vm, media);
         vm.UseFolder(media);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
@@ -145,7 +145,7 @@ internal static class DragCheck
             Report(vm.Activity.Any(l => l.Contains("Bringing back the analysis")), "  …and the activity log says it was brought back");
 
             File.Copy(first, added, overwrite: true);
-            vm.ChooseTasks(typeof(AudioConverterTask));
+            vm.ChooseSteps(audio: true, cleaner: false);
             Report(Until(() => vm.Results is { } r && r.Chain.Id == vm.Chain.Id && !vm.IsBusy), "Switched to the audio converter: its analysis came back by itself");
             Report(vm.Results?.Files.Count() == before + 1, $"  …and the video added meanwhile shows up ({before} → {vm.Results?.Files.Count()})");
 
@@ -180,17 +180,22 @@ internal static class DragCheck
             vm.UseFolder(media);
             var file = window.GetVisualDescendants().OfType<MenuItem>().First(m => m.Header as string == "_File");
             Click(window, file);
-            var clear = file.GetLogicalDescendants().OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "Clear recent folders");
-            bool noRecentMenu = !file.GetLogicalDescendants().OfType<MenuItem>().Any(m => m.Header as string == "Recent folders");
-            Report(clear is { IsEnabled: true } && noRecentMenu, $"File menu opens; it has Clear recent folders and no Recent folders list ({vm.RecentFolders.Count} recent)");
+            var recent = file.GetLogicalDescendants().OfType<MenuItem>().First(m => m.Header as string == "Recent folders");
+            string Name(MenuItem m) => (m.Header as TextBlock)?.Text ?? m.Header as string ?? "";
+            var items = recent.Items.OfType<MenuItem>().ToList();
+            Report(recent.IsEnabled && items.Select(Name).SequenceEqual([media, other, "Clear recent folders"]), "File → Recent folders lists the folders, newest first, then Clear");
+            recent.IsSubMenuOpen = true;
+            Render();
+            window.CaptureRenderedFrame()?.Save(Path.Join(Path.GetDirectoryName(media)!, "recent-menu.png"));
+            items[1].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Render();
+            Report(vm.Folder == other && Name(recent.Items.OfType<MenuItem>().First()) == other, "Picking a recent folder opens it and moves it to the top");
+            recent.Items.OfType<MenuItem>().Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Render();
+            Report(vm.RecentFolders.Count == 0 && !recent.IsEnabled && vm.Folder == other, "Clear empties the list and keeps the open folder");
             file.IsSubMenuOpen = false;
             Render();
-
-            vm.RemoveRecentFolderCommand.Execute(other);
-            Report(!vm.RecentFolders.Contains(other) && vm.RecentFolders.Contains(media), "Remove from this list takes off just that folder");
-            vm.ClearRecentFoldersCommand.Execute(null);
-            Render();
-            Report(vm.RecentFolders.Count == 0 && !vm.HasRecentFolders && vm.Folder == media, "Clear empties the list and keeps the open folder");
+            vm.UseFolder(media);
 
             // Drag a folder from "Explorer" over the window, then drop it.
             var data = new DataTransfer();

@@ -59,7 +59,7 @@ internal static class Program
         vm.Activity.Clear(); // the tool lines show where they are installed on this PC
 
         // 0. Empty state.
-        Choose(vm, typeof(LightCleanerTask));
+        Choose(vm, audio: false, cleaner: true);
         Save(window, outDir, "0-start");
 
         // 1. Cleaner analyzed, a file selected and opened to its tracks.
@@ -77,7 +77,7 @@ internal static class Program
         Save(window, outDir, "2-track-choice");
 
         // 3. Audio converter analyzed.
-        Choose(vm, typeof(AudioConverterTask));
+        Choose(vm, audio: true, cleaner: false);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         var audio = vm.Results!;
         var surround = audio.Files.FirstOrDefault(f => f.Name.StartsWith("Surround Mix"));
@@ -89,7 +89,7 @@ internal static class Program
         Save(window, outDir, "3-audio-analyzed");
 
         // 4. Cleaner running: caught while a file is being written.
-        Choose(vm, typeof(LightCleanerTask));
+        Choose(vm, audio: false, cleaner: true);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         vm.Results!.Filter = ResultFilter.Changes;
         vm.Results.ExpandAllCommand.Execute(null);
@@ -113,7 +113,7 @@ internal static class Program
         var media2 = Path.Join(outDir, "demo-media-chain");
         if (Directory.Exists(media2)) DeleteTree(media2);
         CopyTree(Path.GetFullPath(args[1]), media2);
-        Choose(vm, typeof(AudioConverterTask), typeof(LightCleanerTask));
+        Choose(vm, audio: true, cleaner: true);
         vm.UseFolder(media2);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         var chain = vm.Results!;
@@ -128,7 +128,7 @@ internal static class Program
         while (!run2.IsCompleted && DateTime.Now - started < TimeSpan.FromSeconds(60))
         {
             Dispatcher.UIThread.RunJobs();
-            if (chain.Files.Count(f => f.Status == RowStatus.Done) >= 2 && chain.Files.Any(f => f.Status == RowStatus.Working && f.StepText.StartsWith("Step 2"))) break;
+            if (chain.Files.Count(f => f.Status == RowStatus.Done) >= 2 && chain.Files.Any(f => f.Status == RowStatus.Working && (f.StepText.StartsWith("Step 2") || f.StepText.StartsWith("Step 3")))) break;
             Thread.Sleep(2);
         }
         vm.Tick();
@@ -142,7 +142,7 @@ internal static class Program
         var media3 = Path.Join(outDir, "demo-media-plex");
         if (Directory.Exists(media3)) DeleteTree(media3);
         CopyTree(Path.GetFullPath(args[1]), media3);
-        Choose(vm, typeof(PlexCheckTask), typeof(AudioConverterTask), typeof(LightCleanerTask));
+        Choose(vm, audio: true, cleaner: true);
         vm.UseFolder(media3);
         Wait(vm.AnalyzeCommand.ExecuteAsync(null));
         var plex = vm.Results!;
@@ -215,10 +215,10 @@ internal static class Program
         return 0;
     }
 
-    /// <summary>Picks tasks, then lets the earlier results be planned again for them (or the folder analyzed again).</summary>
-    private static void Choose(MainWindowViewModel vm, params Type[] order)
+    /// <summary>Turns steps on or off, then lets the earlier results be planned again for them (or the folder analyzed again).</summary>
+    private static void Choose(MainWindowViewModel vm, bool audio, bool cleaner)
     {
-        vm.ChooseTasks(order);
+        vm.ChooseSteps(audio, cleaner);
         do { Dispatcher.UIThread.RunJobs(); Thread.Sleep(15); } while (vm.IsBusy);
         Dispatcher.UIThread.RunJobs();
     }
