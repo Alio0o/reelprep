@@ -15,6 +15,43 @@ namespace ReelPrep.Screens;
 /// </summary>
 internal static class Program
 {
+    /// <summary>The Compress screen with real work done on copies of the videos in <paramref name="films"/>.</summary>
+    private static int CompressShots(MainWindow window, MainWindowViewModel vm, string films, string outDir)
+    {
+        var dir = Path.Join(outDir, "films");
+        if (Directory.Exists(dir)) DeleteTree(dir);
+        CopyTree(films, dir);
+        vm.Page = "compress";
+        Save(window, outDir, "21-compress-empty");
+        Wait(vm.Compress.AddAsync([dir]));
+        Save(window, outDir, "22-compress-added");
+        Core.Compress.Preview? preview = null;
+        vm.Compress.CompareDialog = (_, p) => { preview = p; return Task.CompletedTask; };
+        Wait(vm.Compress.TestAllCommand.ExecuteAsync(null));
+        Save(window, outDir, "23-compress-tested");
+        Wait(vm.Compress.CompareCommand.ExecuteAsync(vm.Compress.Rows[0]));
+        if (preview != null)
+        {
+            var w = CompareWindow.Open(window, vm.Compress.Rows[0].Name, preview);
+            Save(w, outDir, "24-compare");
+            w.Close();
+        }
+        vm.Compress.IsCustom = true;
+        Wait(vm.Compress.SuggestCommand.ExecuteAsync(null));
+        Save(window, outDir, "25-compress-custom");
+        vm.Compress.IsLibrary = true;
+        var run = vm.Compress.StartCommand.ExecuteAsync(null);
+        var started = DateTime.Now;
+        while (!run.IsCompleted && !vm.Compress.Rows.Any(r => r.IsWorking && r.Percent > 25 && r.Status.StartsWith("Compressing")) && DateTime.Now - started < TimeSpan.FromSeconds(90)) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        Save(window, outDir, "26-compress-running");
+        Wait(run);
+        Save(window, outDir, "27-compress-done");
+        Console.WriteLine($"{vm.Compress.Message} | {vm.Compress.Error} | {vm.Compress.KeptText}");
+        Wait(vm.Compress.DeleteKeptCommand.ExecuteAsync(null));
+        Console.WriteLine(vm.Compress.Message + " Left: " + string.Join(", ", Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Select(Path.GetFileName)));
+        return 0;
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--icon")
@@ -28,6 +65,8 @@ internal static class Program
             return AnalyzeOnly(Path.GetFullPath(args[1]));
         if (args.Length >= 2 && args[0] == "--originals")
             return OriginalsMode.Run(Path.GetFullPath(args[1]), args[2..]);
+        if (args.Length >= 2 && args[0] == "--compress")
+            return CompressMode.Run(Path.GetFullPath(args[1]), args[2..]);
         if (args.Length >= 3 && args[0] == "--run")
             return RunMode.Run(args[1], Path.GetFullPath(args[2]), args[3..]);
         if (args.Length != 2)
@@ -49,6 +88,8 @@ internal static class Program
             .WithInterFont()
             .SetupWithoutStarting();
 
+        // The headless renderer has no Windows theme to follow: pictures are light unless asked.
+        if (Environment.GetEnvironmentVariable("REELPREP_DARK") == "1") Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         var vm = new MainWindowViewModel();
         var window = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
         window.Show();
@@ -57,6 +98,10 @@ internal static class Program
         if (Environment.GetEnvironmentVariable("REELPREP_PROGRESS_CHECK") == "1") return ProgressCheck.Run(vm, media);
         if (Environment.GetEnvironmentVariable("REELPREP_DRAG_CHECK") == "1") return DragCheck.Run(window, vm, media, outDir);
         vm.Activity.Clear(); // the tool lines show where they are installed on this PC
+
+        Save(window, outDir, "20-home");
+        if (Environment.GetEnvironmentVariable("REELPREP_COMPRESS_SHOTS") is { Length: > 0 } films) return CompressShots(window, vm, films, outDir);
+        vm.Page = "direct";
 
         // 0. Empty state.
         Choose(vm, audio: false, cleaner: true);

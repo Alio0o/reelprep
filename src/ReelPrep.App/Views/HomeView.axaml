@@ -1,0 +1,64 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ReelPrep.App.ViewModels"
+             x:Class="ReelPrep.App.Views.HomeView"
+             x:DataType="vm:MainWindowViewModel">
+    <UserControl.Styles>
+        <Style Selector="Button.feature">
+            <Setter Property="Width" Value="340" />
+            <Setter Property="Height" Value="230" />
+            <Setter Property="Padding" Value="26,24" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Background" Value="{DynamicResource RpWindow}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RpBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.feature:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource RpBrandBar}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RpAccent}" />
+        </Style>
+        <Style Selector="Border.tile">
+            <Setter Property="Width" Value="52" />
+            <Setter Property="Height" Value="52" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource RpAccentSoft}" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+        </Style>
+    </UserControl.Styles>
+    <Border Background="{DynamicResource RpPanel}">
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="34" Margin="24">
+            <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center">
+                <Image Source="/Assets/logo-256.png" Width="52" Height="52" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="ReelPrep" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource RpAccent}" />
+                    <TextBlock Classes="secondary" Text="Get your videos ready for Plex" />
+                </StackPanel>
+            </StackPanel>
+            <WrapPanel HorizontalAlignment="Center" ItemSpacing="20" LineSpacing="20">
+                <Button Classes="feature" Command="{Binding GoToCommand}" CommandParameter="direct">
+                    <DockPanel>
+                        <Border Classes="tile" DockPanel.Dock="Top"><Path Classes="icon accent" Data="{StaticResource IconPlexCheck}" Width="28" Height="28" /></Border>
+                        <TextBlock DockPanel.Dock="Bottom" Foreground="{DynamicResource RpAccent}" FontSize="12" Text="{Binding DirectLastText}" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Margin="0,18,0,0" Spacing="6">
+                            <TextBlock Text="Plex Direct Play" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap" Text="Fix a library folder so nothing has to transcode: video, audio, subtitles and clean-up." />
+                        </StackPanel>
+                    </DockPanel>
+                </Button>
+                <Button Classes="feature" Command="{Binding GoToCommand}" CommandParameter="compress">
+                    <DockPanel>
+                        <Border Classes="tile" DockPanel.Dock="Top"><Path Classes="icon accent" Data="{StaticResource IconCompress}" Width="28" Height="28" /></Border>
+                        <TextBlock DockPanel.Dock="Bottom" Foreground="{DynamicResource RpAccent}" FontSize="12" Text="{Binding Compress.HomeText}" />
+                        <StackPanel Margin="0,18,0,0" Spacing="6">
+                            <TextBlock Text="Compress" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap" Text="Shrink Blu-rays, 4K and other big files for Plex, and see how much quality is lost." />
+                        </StackPanel>
+                    </DockPanel>
+                </Button>
+            </WrapPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

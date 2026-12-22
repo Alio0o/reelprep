@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ReelPrep.App.ViewModels"
         xmlns:svc="using:ReelPrep.App.Services"
+        xmlns:v="using:ReelPrep.App.Views"
         x:Class="ReelPrep.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="ReelPrep"
@@ -10,9 +11,9 @@
         WindowStartupLocation="CenterScreen">
 
     <Window.KeyBindings>
-        <KeyBinding Gesture="F5" Command="{Binding AnalyzeCommand}" />
-        <KeyBinding Gesture="F7" Command="{Binding RunTaskCommand}" />
-        <KeyBinding Gesture="Escape" Command="{Binding StopCommand}" />
+        <KeyBinding Gesture="F5" Command="{Binding KeyAnalyzeCommand}" />
+        <KeyBinding Gesture="F7" Command="{Binding KeyRunCommand}" />
+        <KeyBinding Gesture="Escape" Command="{Binding KeyStopCommand}" />
         <KeyBinding Gesture="Ctrl+O" Command="{Binding ChooseFolderCommand}" />
         <KeyBinding Gesture="Alt+P" Command="{Binding ProgramOptionsCommand}" />
         <KeyBinding Gesture="Alt+K" Command="{Binding OpenKeptOriginalsCommand}" />
@@ -149,6 +150,10 @@
         <!-- Menu -->
         <Menu DockPanel.Dock="Top" Padding="6,2" Background="{DynamicResource RpBrandBar}">
             <MenuItem Header="_File">
+                <MenuItem Header="Home" Command="{Binding GoToCommand}" CommandParameter="home" />
+                <MenuItem Header="Plex Direct Play" Command="{Binding GoToCommand}" CommandParameter="direct" />
+                <MenuItem Header="Compress" Command="{Binding GoToCommand}" CommandParameter="compress" />
+                <Separator />
                 <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
                 <!-- Filled by the window (FillRecentMenu): one item per folder, then Clear -->
                 <MenuItem x:Name="RecentMenu" Header="Recent folders" />
@@ -157,7 +162,7 @@
                 <Separator />
                 <MenuItem Header="Quit" Command="{Binding QuitCommand}" />
             </MenuItem>
-            <MenuItem Header="_Task">
+            <MenuItem Header="_Task" IsVisible="{Binding IsDirect}">
                 <MenuItem Header="Analyze" Command="{Binding AnalyzeCommand}" InputGesture="F5" />
                 <MenuItem Header="Run" Command="{Binding RunTaskCommand}" InputGesture="F7" />
                 <MenuItem Header="Stop" Command="{Binding StopCommand}" InputGesture="Escape" />
@@ -181,12 +186,21 @@
             </MenuItem>
         </Menu>
 
+        <Panel>
+        <v:HomeView IsVisible="{Binding IsHome}" />
+        <v:CompressView DataContext="{Binding Compress}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsCompress}" />
+        <DockPanel IsVisible="{Binding IsDirect}">
         <!-- Toolbar -->
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,1" Padding="12,8" Background="{DynamicResource RpBrandBar}">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Image Source="/Assets/logo-64.png" Width="28" Height="28" />
-                    <TextBlock Text="ReelPrep" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource RpAccent}" VerticalAlignment="Center" Margin="2,0,14,0" />
+                    <Button Classes="tool" Command="{Binding GoToCommand}" CommandParameter="home" ToolTip.Tip="Back to the start screen">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Path Classes="icon" Data="{StaticResource IconArrowLeft}" />
+                            <TextBlock Text="Home" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="Plex Direct Play" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource RpAccent}" VerticalAlignment="Center" Margin="6,0,12,0" />
                     <Button Classes="tool" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding CanAnalyze}"
                             ToolTip.Tip="Read every video in the folder and show what would change. Changes nothing. (F5)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -779,14 +793,16 @@
                 </TabControl>
             </Grid>
         </Panel>
+        </DockPanel>
+        </Panel>
     </DockPanel>
     <!-- Drop zone: shown while a folder is dragged over the window -->
     <Border IsVisible="{Binding IsDropTarget}" IsHitTestVisible="False" Background="#F2141A20" Margin="10"
             BorderBrush="{DynamicResource RpAccent}" BorderThickness="3" CornerRadius="12">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
             <Path Classes="icon" Data="{StaticResource IconFolder}" Width="48" Height="48" Stroke="{DynamicResource RpAccent}" HorizontalAlignment="Center" />
-            <TextBlock Text="Drop to open this folder" FontSize="22" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" />
-            <TextBlock Text="A file opens the folder it's in" FontSize="13" Foreground="#C8FFFFFF" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding DropTitle}" FontSize="22" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding DropHint}" FontSize="13" Foreground="#C8FFFFFF" HorizontalAlignment="Center" />
         </StackPanel>
     </Border>
     </Panel>

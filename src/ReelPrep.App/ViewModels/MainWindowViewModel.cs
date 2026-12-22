@@ -45,6 +45,46 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RecentFolders.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentFolders));
         Activity.Add($"{DateTime.Now:HH:mm:ss}  ReelPrep {Installer.Version} ready.");
         InitProgress();
+        Compress = new CompressViewModel(this);
+    }
+
+    // ---------- the start screen and the two features ----------
+
+    public CompressViewModel Compress { get; }
+
+    /// <summary>"home", "direct" (Plex Direct Play) or "compress".</summary>
+    [ObservableProperty] public partial string Page { get; set; } = "home";
+
+    public bool IsHome => Page == "home";
+    public bool IsDirect => Page == "direct";
+    public bool IsCompress => Page == "compress";
+    /// <summary>Either feature is working on files.</summary>
+    public bool AnyBusy => IsBusy || Compress.IsBusy;
+    public string DirectLastText => IsRunning ? "Running now" : IsAnalyzing ? "Analyzing now" : HasFolder ? $"Last: {FolderLabel}" : "Choose a folder to begin";
+
+    internal void CompressBusyChanged() => Notify(nameof(AnyBusy));
+
+    partial void OnPageChanged(string value) => Notify(nameof(IsHome), nameof(IsDirect), nameof(IsCompress), nameof(DirectLastText));
+
+    [RelayCommand]
+    private void GoTo(string page) => Page = page;
+
+    /// <summary>F5, F7 and Esc belong to the screen that's open.</summary>
+    [RelayCommand]
+    private async Task KeyAnalyze() { if (IsDirect) await AnalyzeAsync(auto: false); }
+
+    [RelayCommand]
+    private async Task KeyRun()
+    {
+        if (IsDirect) await RunTask();
+        else if (IsCompress) await Compress.StartCommand.ExecuteAsync(null);
+    }
+
+    [RelayCommand]
+    private void KeyStop()
+    {
+        if (IsCompress) Compress.StopCommand.Execute(null);
+        else Stop();
     }
 
     private void LoadSteps()
@@ -166,7 +206,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Log($"Planned {Format.Plural(again.Plans.Count, "video")} again for the {chain.ProseName}, from what was read before (no files read). {SummaryText}");
     }
 
-    private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanRun), nameof(HasRunKept), nameof(RunKeptText));
+    private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanRun), nameof(HasRunKept), nameof(RunKeptText), nameof(AnyBusy), nameof(DirectLastText));
 
     private void Notify(params string[] names)
     {
@@ -533,6 +573,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (IsBusy) return;
         try { folder = Paths.Normalize(folder); } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { Error = ex.Message; return; }
+        Page = "direct";
         bool changed = !folder.Equals(Folder, StringComparison.OrdinalIgnoreCase);
         Folder = folder;
         Settings.Remember(folder);
@@ -619,6 +660,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private async Task RunTask()
     {
         if (!CanRun || Results == null) return;
+        if (Compress.IsBusy) { Error = "Compress is working on a file; run this once it has finished."; return; }
         var files = Results.ToRun();
         int header = files.Count(f => f.Plan.Action == FileAction.InPlace);
         int rewrite = files.Count(f => f.Plan.Action == FileAction.Rewrite);
@@ -754,12 +796,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Shown over the window while a folder is dragged onto it.</summary>
     [ObservableProperty] public partial bool IsDropTarget { get; set; }
 
+    public string DropTitle => IsCompress ? "Drop to compress" : IsHome ? "Drop a folder or videos" : "Drop to open this folder";
+    public string DropHint => IsCompress ? "Videos, or a folder of them" : IsHome ? "A folder opens in Plex Direct Play, videos open in Compress" : "A file opens the folder it's in";
+
+    partial void OnIsDropTargetChanged(bool value) => Notify(nameof(DropTitle), nameof(DropHint));
+
+    /// <summary>What was dropped goes to the open screen; on the start screen, folders to Plex Direct Play and videos to Compress.</summary>
+    public void Drop(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        if (IsCompress || (IsHome && !Directory.Exists(paths[0]))) { Page = "compress"; _ = Compress.AddAsync(paths); }
+        else UseDropped(paths[0]);
+    }
+
     /// <summary>A folder (or a file: its folder) dropped on the window becomes the folder to analyze.</summary>
     public void UseDropped(string path)
     {
-        if (IsBusy) { Error = "ReelPrep is busy; drop the folder again once it has finished."; return; }
+        if (IsBusy) { Page = "direct"; Error = "ReelPrep is busy; drop the folder again once it has finished."; return; }
         string folder = Directory.Exists(path) ? path : File.Exists(path) ? Path.GetDirectoryName(path)! : "";
         if (folder.Length == 0) { Error = $"Can't open {path}."; return; }
+        Page = "direct";
         UseFolder(folder);
         Log($"Folder dropped: {Folder}");
     }
@@ -793,7 +849,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Log($"Deleted {Format.Plural(deleted, "original")} kept by the last run." + (failed > 0 ? $" {failed} couldn't be deleted; see Kept originals…" : ""));
     }
 
-    private static (int Deleted, int Failed) DeleteKept(List<string> files)
+    internal static (int Deleted, int Failed) DeleteKept(List<string> files)
     {
         int deleted = 0, failed = 0;
         foreach (var file in files)
@@ -827,12 +883,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Asked when the window is closed during a run.</summary>
     public async Task<bool> CanCloseAsync()
     {
-        if (!IsBusy) return true;
-        if (ConfirmDialog != null && !await ConfirmDialog("Stop and close?", IsRunning
+        if (!AnyBusy) return true;
+        if (ConfirmDialog != null && !await ConfirmDialog("Stop and close?", IsRunning || Compress.IsBusy
                 ? "A file is being processed. Closing stops it: the unfinished new file is deleted and its original stays as it was. Files already done stay done."
                 : "Analyze is still reading files.", "Stop and close"))
             return false;
         Stop();
+        Compress.StopCommand.Execute(null);
         return true;
     }
 

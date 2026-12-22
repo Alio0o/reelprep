@@ -128,8 +128,8 @@ public static class FfprobeProbe
 {
     private const string Entries =
         "format=duration,format_name:format_tags:" +
-        "stream=index,codec_type,codec_name,profile,pix_fmt,width,height,field_order,channels,channel_layout,bit_rate:stream_tags:" +
-        "stream_disposition=default,forced,hearing_impaired,comment,attached_pic";
+        "stream=index,codec_type,codec_name,profile,pix_fmt,width,height,field_order,color_transfer,channels,channel_layout,bit_rate:stream_tags:" +
+        "stream_disposition=default,forced,hearing_impaired,comment,attached_pic:stream_side_data=dv_profile";
 
     public static async Task<MediaInfo> ProbeAsync(string ffprobe, string path, CancellationToken ct = default)
     {
@@ -177,6 +177,8 @@ public static class FfprobeProbe
                     Width = (int)MkvMergeProbe.Long(s, "width"),
                     Height = (int)MkvMergeProbe.Long(s, "height"),
                     FieldOrder = MkvMergeProbe.Str(s, "field_order"),
+                    ColorTransfer = MkvMergeProbe.Str(s, "color_transfer"),
+                    DolbyVision = s.TryGetProperty("side_data_list", out var sd) && sd.ValueKind == JsonValueKind.Array && sd.EnumerateArray().Any(x => x.TryGetProperty("dv_profile", out _)),
                     Channels = (int)MkvMergeProbe.Long(s, "channels"),
                     ChannelLayout = MkvMergeProbe.Str(s, "channel_layout"),
                     BitRate = bitRate,

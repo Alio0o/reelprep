@@ -46,6 +46,10 @@ public sealed record Track
     public int Height { get; init; }
     /// <summary>Video only (ffprobe): "progressive", "tt", "bb"…; interlaced video is deinterlaced when it is converted.</summary>
     public string? FieldOrder { get; init; }
+    /// <summary>Video only (ffprobe): "bt709", "smpte2084" (HDR10), "arib-std-b67" (HLG); and whether it carries Dolby Vision.</summary>
+    public string? ColorTransfer { get; init; }
+    public bool DolbyVision { get; init; }
+    public bool IsHdr => DolbyVision || ColorTransfer is "smpte2084" or "arib-std-b67";
     /// <summary>Names of the stream's tags (ffprobe), so stale ones can be cleared after converting.</summary>
     public IReadOnlyList<string> TagKeys { get; init; } = [];
 

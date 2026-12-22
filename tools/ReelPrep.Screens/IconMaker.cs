@@ -5,13 +5,13 @@ using Avalonia.Media.Imaging;
 namespace ReelPrep.Screens;
 
 /// <summary>
-/// Draws the ReelPrep icon (a white film frame with sprocket holes and a play mark, on a teal tile) at every size
+/// Draws the ReelPrep icon (a white film frame with sprocket holes and a play mark, on a blue tile) at every size
 /// Windows uses, and packs them into a .ico. Also writes PNGs for the in-app logo.
 /// </summary>
 internal static class IconMaker
 {
-    private static readonly Color Brand = Color.Parse("#0E8388");
-    private static readonly Color BrandDeep = Color.Parse("#0A6468");
+    private static readonly Color Brand = Color.Parse("#185FA5");
+    private static readonly Color BrandDeep = Color.Parse("#0E4277");
 
     public static void Write(string assetsDir)
     {

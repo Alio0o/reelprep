@@ -1,0 +1,204 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ReelPrep.App.ViewModels"
+             x:Class="ReelPrep.App.Views.CompressView"
+             x:DataType="vm:CompressViewModel">
+    <UserControl.Styles>
+        <Style Selector="RadioButton.preset">
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="MinHeight" Value="80" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="Card" Background="{DynamicResource RpWindow}" BorderBrush="{DynamicResource RpBorder}" BorderThickness="1.5" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="RadioButton.preset:pointerover /template/ Border#Card"><Setter Property="BorderBrush" Value="{DynamicResource RpAccent}" /></Style>
+        <Style Selector="RadioButton.preset:checked /template/ Border#Card">
+            <Setter Property="BorderBrush" Value="{DynamicResource RpAccent}" />
+            <Setter Property="Background" Value="{DynamicResource RpAccentSoft}" />
+        </Style>
+        <Style Selector="RadioButton.preset:disabled /template/ Border#Card"><Setter Property="Opacity" Value="0.6" /></Style>
+        <Style Selector="TextBlock.head">
+            <Setter Property="Foreground" Value="{DynamicResource RpMuted}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="TextBlock.sub">
+            <Setter Property="Foreground" Value="{DynamicResource RpMuted}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="TextBlock.st-ok"><Setter Property="Foreground" Value="{DynamicResource RpSuccess}" /></Style>
+        <Style Selector="TextBlock.st-warn"><Setter Property="Foreground" Value="{DynamicResource RpWarning}" /></Style>
+        <Style Selector="TextBlock.st-err"><Setter Property="Foreground" Value="{DynamicResource RpDanger}" /></Style>
+    </UserControl.Styles>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,1" Padding="12,8" Background="{DynamicResource RpBrandBar}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Classes="tool" Command="{Binding GoHomeCommand}" ToolTip.Tip="Back to the start screen">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconArrowLeft}" /><TextBlock Text="Home" /></StackPanel>
+                </Button>
+                <TextBlock Text="Compress" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource RpAccent}" VerticalAlignment="Center" Margin="6,0,12,0" />
+                <Button Classes="tool" Command="{Binding AddFilesCommand}" IsEnabled="{Binding IsIdle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconPlus}" /><TextBlock Text="Add files" /></StackPanel>
+                </Button>
+                <Button Classes="tool" Command="{Binding AddFolderCommand}" IsEnabled="{Binding IsIdle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconFolder}" /><TextBlock Text="Add folder" /></StackPanel>
+                </Button>
+                <Button Classes="tool" Command="{Binding TestAllCommand}" IsEnabled="{Binding CanStart}" ToolTip.Tip="Encodes short samples and measures them against the original. Changes nothing.">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconSearch}" /><TextBlock Text="Test quality" /></StackPanel>
+                </Button>
+                <Button Classes="primary" Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" ToolTip.Tip="Compress every video in the list (F7)">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconPlay}" Fill="{DynamicResource RpOnAccent}" StrokeThickness="0" /><TextBlock Text="Start" /></StackPanel>
+                </Button>
+                <Button Classes="tool" Command="{Binding StopCommand}" IsVisible="{Binding IsBusy}" ToolTip.Tip="Stop: the unfinished file is thrown away and its original stays (Esc)">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconStop}" /><TextBlock Text="Stop" /></StackPanel>
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,14">
+            <Border Classes="banner blocker" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+            </Border>
+
+            <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" Margin="0,0,-10,0" IsEnabled="{Binding IsIdle}">
+                <RadioButton Classes="preset" GroupName="preset" IsChecked="{Binding IsSmall}">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="Small" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="Smallest files. A close look may show a difference." />
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Grid.Column="1" Classes="preset" GroupName="preset" IsChecked="{Binding IsLibrary}">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="Like my library" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="Usually 2–3 GB a film. Hard to tell from the original." />
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Grid.Column="2" Classes="preset" GroupName="preset" IsChecked="{Binding IsHigh}">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="High" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="Bigger files, for favourites and grainy films." />
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Grid.Column="3" Classes="preset" GroupName="preset" IsChecked="{Binding IsCustom}">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="Custom" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Classes="secondary" FontSize="12" Text="Type a video bitrate." IsVisible="{Binding !IsCustom}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCustom}">
+                            <NumericUpDown Value="{Binding CustomKbps}" Minimum="300" Maximum="40000" Increment="100" FormatString="0" Width="130" />
+                            <TextBlock Classes="secondary" Text="kb/s" VerticalAlignment="Center" />
+                            <Button Classes="link" Content="Suggest" Command="{Binding SuggestCommand}" VerticalAlignment="Center" ToolTip.Tip="Tests the first video and fills in a bitrate" />
+                        </StackPanel>
+                    </StackPanel>
+                </RadioButton>
+            </Grid>
+
+            <Border Grid.Row="2" Background="{DynamicResource RpPanel}" CornerRadius="8" Padding="14,8" Margin="0,12" IsEnabled="{Binding IsIdle}">
+                <StackPanel Spacing="4">
+                    <WrapPanel ItemSpacing="22">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="secondary" Text="Convert with" VerticalAlignment="Center" />
+                            <ComboBox SelectedIndex="{Binding EncoderIndex}" MinWidth="150">
+                                <ComboBoxItem Content="Graphics card" />
+                                <ComboBoxItem Content="Processor" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="secondary" Text="Audio" VerticalAlignment="Center" />
+                            <Button Classes="tool" Content="{Binding AudioText}">
+                                <Button.Flyout>
+                                    <Flyout><ScrollViewer MaxHeight="320"><ItemsControl ItemsSource="{Binding AudioLanguages}">
+                                        <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:LanguageChoice"><CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" /></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl></ScrollViewer></Flyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="secondary" Text="Subtitles" VerticalAlignment="Center" />
+                            <Button Classes="tool" Content="{Binding SubtitleText}">
+                                <Button.Flyout>
+                                    <Flyout><ScrollViewer MaxHeight="320"><ItemsControl ItemsSource="{Binding SubtitleLanguages}">
+                                        <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:LanguageChoice"><CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" /></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl></ScrollViewer></Flyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                        <CheckBox Content="Test quality before converting" IsChecked="{Binding TestQuality}" ToolTip.Tip="About a minute per video. Finds the smallest setting that keeps the quality, and shows how much is lost. Off: goes straight to the whole file with the usual setting." />
+                    </WrapPanel>
+                    <WrapPanel ItemSpacing="22">
+                        <RadioButton GroupName="originals" Content="Keep the originals until I delete them" IsChecked="{Binding KeepOriginals}" />
+                        <RadioButton GroupName="originals" Content="Replace directly (originals are deleted)" IsChecked="{Binding ReplaceDirectly}" />
+                    </WrapPanel>
+                    <TextBlock Classes="sub" Text="{Binding EncoderText}" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Row="3" BorderBrush="{DynamicResource RpBorder}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                <Panel>
+                    <StackPanel IsVisible="{Binding !HasRows}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                        <Path Classes="icon dim" Data="{StaticResource IconFilm}" Width="40" Height="40" HorizontalAlignment="Center" />
+                        <TextBlock Classes="h" Text="Drop videos here, or press Add files" HorizontalAlignment="Center" />
+                        <TextBlock Classes="secondary" Text="They become 1080p H.265 with AAC sound, which Plex plays directly." HorizontalAlignment="Center" />
+                    </StackPanel>
+                    <DockPanel IsVisible="{Binding HasRows}">
+                        <Border DockPanel.Dock="Top" Background="{DynamicResource RpPanel}" Padding="14,6">
+                            <Grid ColumnDefinitions="*,170,250,170,130,30">
+                                <TextBlock Classes="head" Text="File" />
+                                <TextBlock Grid.Column="1" Classes="head" Text="Now" />
+                                <TextBlock Grid.Column="2" Classes="head" Text="After" />
+                                <TextBlock Grid.Column="3" Classes="head" Text="Quality" ToolTip.Tip="Measured on short samples: 100 is identical to the original picture (VMAF)" />
+                                <TextBlock Grid.Column="4" Classes="head" Text="Preview" />
+                            </Grid>
+                        </Border>
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding Rows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:CompressRow">
+                                        <Border BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,0,0,1" Padding="14,9">
+                                            <Grid ColumnDefinitions="*,170,250,170,130,30">
+                                                <StackPanel Margin="0,0,14,0" Spacing="3">
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" ToolTip.Tip="{Binding Path}" />
+                                                    <TextBlock Text="{Binding Status}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                               Classes.st-ok="{Binding State, Converter={x:Static vm:Converters.Is}, ConverterParameter=ok}"
+                                                               Classes.st-warn="{Binding State, Converter={x:Static vm:Converters.Is}, ConverterParameter=warn}"
+                                                               Classes.st-err="{Binding State, Converter={x:Static vm:Converters.Is}, ConverterParameter=err}" />
+                                                    <ProgressBar Classes="slim" Value="{Binding Percent}" Maximum="100" IsVisible="{Binding IsWorking}" MinWidth="0" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1"><TextBlock Text="{Binding Now}" /><TextBlock Classes="sub" Text="{Binding NowDetail}" /></StackPanel>
+                                                <StackPanel Grid.Column="2" Margin="0,0,12,0"><TextBlock Text="{Binding After}" /><TextBlock Classes="sub" Text="{Binding AfterDetail}" ToolTip.Tip="{Binding AfterDetail}" /></StackPanel>
+                                                <StackPanel Grid.Column="3"><TextBlock Text="{Binding Quality}" /><TextBlock Classes="sub" Text="{Binding QualityDetail}" /></StackPanel>
+                                                <Button Grid.Column="4" Classes="link" Content="Compare 30 sec" VerticalAlignment="Top" IsVisible="{Binding CanCompare}"
+                                                        IsEnabled="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).IsIdle}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).CompareCommand}" CommandParameter="{Binding}" />
+                                                <Button Grid.Column="5" Classes="link" VerticalAlignment="Top" ToolTip.Tip="Take off the list (the file isn't touched)"
+                                                        IsEnabled="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).IsIdle}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}">
+                                                    <Path Classes="icon dim" Data="{StaticResource IconX}" Width="13" Height="13" />
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Panel>
+            </Border>
+
+            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,10,0,0" MinHeight="22">
+                <TextBlock Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16" Margin="12,0,0,0">
+                    <Button Classes="link" Foreground="{DynamicResource RpDanger}" Content="{Binding KeptText}" Command="{Binding DeleteKeptCommand}" IsVisible="{Binding HasKept}" ToolTip.Tip="Once you've checked the new files: deletes the originals this batch replaced, for good." />
+                    <Button Classes="link" Content="Clear the list" Command="{Binding ClearCommand}" IsVisible="{Binding HasRows}" IsEnabled="{Binding IsIdle}" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</UserControl>

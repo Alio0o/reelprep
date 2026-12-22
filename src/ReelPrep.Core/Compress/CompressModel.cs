@@ -1,0 +1,134 @@
+using ReelPrep.Core.Media;
+using ReelPrep.Core.Tasks;
+
+namespace ReelPrep.Core.Compress;
+
+public enum CompressPreset { Small, Library, High, Custom }
+
+public enum EncoderChoice { Auto, GraphicsCard, Processor }
+
+public sealed class CompressOptions
+{
+    public CompressPreset Preset { get; set; } = CompressPreset.Library;
+    /// <summary>Video bitrate for the Custom preset.</summary>
+    public int CustomKbps { get; set; } = 2500;
+    public EncoderChoice Encoder { get; set; } = EncoderChoice.Auto;
+    /// <summary>Encode short samples first and measure them against the original, to pick the setting and show what is lost.</summary>
+    public bool TestQuality { get; set; } = true;
+    public bool KeepOriginals { get; set; } = true;
+    public List<string> AudioLanguages { get; set; } = ["eng"];
+    public List<string> SubtitleLanguages { get; set; } = ["eng"];
+
+    public CompressOptions Clone() => new()
+    {
+        Preset = Preset, CustomKbps = CustomKbps, Encoder = Encoder, TestQuality = TestQuality, KeepOriginals = KeepOriginals,
+        AudioLanguages = [.. AudioLanguages], SubtitleLanguages = [.. SubtitleLanguages],
+    };
+}
+
+/// <summary>What a preset aims for: a quality score (VMAF, 0–100), held back by a most-ever bitrate at 1080p.
+/// <paramref name="StartQuality"/> is the encoder's quality setting to begin the search at, or to use untested.</summary>
+public sealed record PresetGoal(double Score, int CapKbps, double StartQuality)
+{
+    public static PresetGoal Of(CompressPreset p) => p switch
+    {
+        CompressPreset.Small => new(93.5, 2200, 33),
+        CompressPreset.High => new(97.5, 9000, 26),
+        _ => new(96, 4000, 30),
+    };
+}
+
+/// <summary>How the video is encoded: a constant quality (lower is better), or a bitrate when <paramref name="Kbps"/> is set.</summary>
+public sealed record EncodeSetting(double Quality, int? Kbps = null)
+{
+    public override string ToString() => Kbps is { } k ? $"{k:N0} kb/s" : $"quality {Quality:0.#}";
+}
+
+/// <summary>One sample encode, measured against the original. Score: the mean over the frames; Low: the 5th percentile (the worst moments).</summary>
+public sealed record Trial(EncodeSetting Setting, double VideoKbps, double Score, double Low)
+{
+    public double Lost => Math.Max(0, 100 - Score);
+}
+
+public sealed record AudioPlan(Track Track, bool Copy, int Channels, int Kbps, bool Commentary)
+{
+    public string Describe() => Copy
+        ? $"{Codecs.Friendly(Track.Codec)} {Track.ChannelsText} kept"
+        : $"{Codecs.Friendly(Track.Codec)} {Track.ChannelsText} → AAC {TrackChange.ChannelsName(Channels)} {Kbps} kb/s";
+}
+
+public sealed record SubtitlePlan(Track Track, bool Picture, bool ToText);
+
+/// <summary>What Compress does with one file, apart from the video setting (found by the test).</summary>
+public sealed class CompressPlan
+{
+    public required MediaInfo Info { get; init; }
+    public required Track Video { get; init; }
+    public required string OutputPath { get; init; }
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+    public required IReadOnlyList<AudioPlan> Audio { get; init; }
+    public required IReadOnlyList<SubtitlePlan> Subtitles { get; init; }
+
+    public bool Scales => Width != Video.Width || Height != Video.Height;
+    public bool Interlaced => Video.FieldOrder is "tt" or "bb" or "tb" or "bt";
+    public double Duration => Info.DurationSeconds;
+
+    /// <summary>The bitrate limit is for 1080p; smaller pictures need less (but not in proportion).</summary>
+    public double SizeShare => Math.Clamp(Math.Pow(Width * (double)Height / (1920 * 1080), 0.75), 0.25, 1);
+
+    public long OtherBytes => Audio.Sum(a => a.Copy ? TaskHelpers.Bytes(a.Track, Duration) : (long)(a.Kbps * 125.0 * Duration))
+                              + Subtitles.Sum(s => s.Track.Bytes);
+
+    public long EstimateSize(double videoKbps) => (long)(videoKbps * 125 * Duration * 1.003) + OtherBytes;
+
+    /// <summary>The original's video bitrate, worked out from the file size when the file doesn't say.</summary>
+    public double SourceVideoKbps => Video.BitRate > 0 ? Video.BitRate / 1000.0 : VideoEncode.SourceKbps(Video, Info);
+
+    public static CompressPlan Make(MediaInfo info, CompressOptions o)
+    {
+        var video = info.Video.FirstOrDefault() ?? throw new ProbeException("There's no video in this file.");
+        if (video.Width <= 0 || video.Height <= 0 || info.DurationSeconds <= 0) throw new ProbeException("The video's size or length can't be read.");
+        double scale = Math.Min(1, Math.Min(1920.0 / video.Width, 1080.0 / video.Height));
+        // 1088 lines is 1080p with padding, not something to scale.
+        if (video.Width <= 1920 && video.Height <= 1088) scale = 1;
+        static int Even(double v) => Math.Max(2, (int)Math.Round(v / 2) * 2);
+        return new CompressPlan
+        {
+            Info = info, Video = video, OutputPath = Path.ChangeExtension(info.Path, ".mkv"),
+            Width = Even(video.Width * scale), Height = Even(video.Height * scale),
+            Audio = PickAudio(info, o), Subtitles = PickSubtitles(info, o),
+        };
+    }
+
+    private static bool IsCommentary(Track t) => t.Commentary || (t.Name?.Contains("commentary", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    /// <summary>The chosen languages (every track when none of them is there: a film never loses its only sound), one
+    /// main track each (the one with most channels) plus commentaries.</summary>
+    private static List<AudioPlan> PickAudio(MediaInfo info, CompressOptions o)
+    {
+        var all = info.Audio.ToList();
+        var wanted = all.Where(t => o.AudioLanguages.Contains(Language.Identify(t).Code) && !IsCommentary(t)).ToList();
+        var pool = wanted.Count > 0 ? all.Where(t => o.AudioLanguages.Contains(Language.Identify(t).Code)).ToList() : all;
+        var main = pool.Where(t => !IsCommentary(t)).GroupBy(t => Language.Identify(t).Code)
+            .Select(g => g.OrderByDescending(t => t.Channels).ThenBy(t => t.TypeIndex).First());
+        return main.Concat(pool.Where(IsCommentary)).OrderBy(t => t.TypeIndex).Select(t =>
+        {
+            bool commentary = IsCommentary(t);
+            int channels = commentary ? Math.Clamp(t.Channels, 1, 2) : t.Channels >= 6 ? 6 : t.Channels == 1 ? 1 : 2;
+            int kbps = commentary || channels == 1 ? 128 : channels == 6 ? 320 : 256;
+            // Already plays in Plex and is about as small: a second lossy encode would only cost quality.
+            bool copy = AudioConverterTask.PlexReady.Contains(Codecs.Key(t.Codec)) && t.BitRate > 0 && t.BitRate <= kbps * 1400L;
+            return new AudioPlan(t, copy, channels, kbps, commentary);
+        }).ToList();
+    }
+
+    /// <summary>Text subtitles in the chosen languages; picture ones (PGS, VobSub) only where that language has no text.</summary>
+    private static List<SubtitlePlan> PickSubtitles(MediaInfo info, CompressOptions o)
+    {
+        var wanted = info.Subtitles.Where(t => o.SubtitleLanguages.Contains(Language.Identify(t).Code)).ToList();
+        var withText = wanted.Where(t => !PlexRules.IsPicture(t)).Select(t => Language.Identify(t).Code).ToHashSet();
+        return wanted.Where(t => !PlexRules.IsPicture(t) || !withText.Contains(Language.Identify(t).Code))
+            .Select(t => new SubtitlePlan(t, PlexRules.IsPicture(t), Codecs.Key(t.Codec) is "timed text")).ToList();
+    }
+}

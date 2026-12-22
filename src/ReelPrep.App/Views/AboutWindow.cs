@@ -62,6 +62,7 @@ public sealed class AboutWindow : Window
             ("Audio", "converts audio Plex has to transcode, such as Opus and DTS, to AAC or AC3."),
             ("Subtitles", "keeps picture subtitles from turning on by themselves, or removes them."),
             ("Cleaner", "keeps the languages you want and tidies track names, titles and tags."),
+            ("Compress", "shrinks Blu-rays, 4K and other big files, and measures how much quality is lost."),
         })
             tasks.Children.Add(new TextBlock
             {

@@ -17,8 +17,8 @@
                     <SolidColorBrush x:Key="RpMuted" Color="#9A9994" />
                     <SolidColorBrush x:Key="RpLeftTint" Color="#F3F2FC" />
                     <SolidColorBrush x:Key="RpRightTint" Color="#EFF6EA" />
-                    <SolidColorBrush x:Key="RpAccent" Color="#0E8388" />
-                    <SolidColorBrush x:Key="RpAccentSoft" Color="#DDF1F0" />
+                    <SolidColorBrush x:Key="RpAccent" Color="#185FA5" />
+                    <SolidColorBrush x:Key="RpAccentSoft" Color="#E3EEFA" />
                     <SolidColorBrush x:Key="RpOnAccent" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="RpSuccess" Color="#3B6D11" />
                     <SolidColorBrush x:Key="RpSuccessSoft" Color="#EAF3DE" />
@@ -28,8 +28,8 @@
                     <SolidColorBrush x:Key="RpDangerSoft" Color="#FCEBEB" />
                     <SolidColorBrush x:Key="RpCaution" Color="#534AB7" />
                     <SolidColorBrush x:Key="RpCautionSoft" Color="#EEEDFE" />
-                    <SolidColorBrush x:Key="RpBrandBar" Color="#F1F8F7" />
-                    <SolidColorBrush x:Key="RpMirror" Color="#0E8388" />
+                    <SolidColorBrush x:Key="RpBrandBar" Color="#F2F6FB" />
+                    <SolidColorBrush x:Key="RpMirror" Color="#185FA5" />
                     <SolidColorBrush x:Key="RpTwoWay" Color="#6A5FD0" />
                     <SolidColorBrush x:Key="RpBackup" Color="#2F78C8" />
                 </ResourceDictionary>
@@ -44,8 +44,8 @@
                     <SolidColorBrush x:Key="RpMuted" Color="#85847F" />
                     <SolidColorBrush x:Key="RpLeftTint" Color="#26253A" />
                     <SolidColorBrush x:Key="RpRightTint" Color="#212C1E" />
-                    <SolidColorBrush x:Key="RpAccent" Color="#3CC2C2" />
-                    <SolidColorBrush x:Key="RpAccentSoft" Color="#123A3B" />
+                    <SolidColorBrush x:Key="RpAccent" Color="#6CB0F5" />
+                    <SolidColorBrush x:Key="RpAccentSoft" Color="#15304C" />
                     <SolidColorBrush x:Key="RpOnAccent" Color="#0B0B0B" />
                     <SolidColorBrush x:Key="RpSuccess" Color="#97C459" />
                     <SolidColorBrush x:Key="RpSuccessSoft" Color="#24331A" />
@@ -55,8 +55,8 @@
                     <SolidColorBrush x:Key="RpDangerSoft" Color="#3D1E1E" />
                     <SolidColorBrush x:Key="RpCaution" Color="#AFA9EC" />
                     <SolidColorBrush x:Key="RpCautionSoft" Color="#2B2850" />
-                    <SolidColorBrush x:Key="RpBrandBar" Color="#1E2626" />
-                    <SolidColorBrush x:Key="RpMirror" Color="#3CC2C2" />
+                    <SolidColorBrush x:Key="RpBrandBar" Color="#1D232A" />
+                    <SolidColorBrush x:Key="RpMirror" Color="#6CB0F5" />
                     <SolidColorBrush x:Key="RpTwoWay" Color="#A9A2F0" />
                     <SolidColorBrush x:Key="RpBackup" Color="#7DB4F0" />
                 </ResourceDictionary>
@@ -96,6 +96,8 @@
             <StreamGeometry x:Key="IconBroom">M14,3 L21,10 M17.5,6.5 L10,14 M10,14 L4,20 M6,12 L12,18 L8,21 L3,16 Z</StreamGeometry>
             <StreamGeometry x:Key="IconWrench">M14.5,4 A5,5 0 0 0 19.9,10.4 L20.5,9.8 L17,9 L15,7 L14.2,3.5 Z M14.7,9.3 L5,19 A1.4,1.4 0 0 1 3,17 L12.7,7.3</StreamGeometry>
             <StreamGeometry x:Key="IconDownload">M12,4 L12,15 M7,10 L12,15 L17,10 M5,19 L19,19</StreamGeometry>
+            <StreamGeometry x:Key="IconCompress">M9,4 L9,9 L4,9 M20,9 L15,9 L15,4 M4,15 L9,15 L9,20 M15,20 L15,15 L20,15</StreamGeometry>
+            <StreamGeometry x:Key="IconCompare">M4,5 L20,5 L20,19 L4,19 Z M12,3 L12,21</StreamGeometry>
             <StreamGeometry x:Key="IconPencil">M4,20 L8,19 L19,8 L16,5 L5,16 Z M14,7 L17,10</StreamGeometry>
         </ResourceDictionary>
     </Application.Resources>
@@ -103,8 +105,8 @@
     <Application.Styles>
         <FluentTheme>
             <FluentTheme.Palettes>
-                <ColorPaletteResources x:Key="Light" Accent="#0E8388" />
-                <ColorPaletteResources x:Key="Dark" Accent="#2FAEAE" />
+                <ColorPaletteResources x:Key="Light" Accent="#185FA5" />
+                <ColorPaletteResources x:Key="Dark" Accent="#378ADD" />
             </FluentTheme.Palettes>
         </FluentTheme>
 
@@ -195,6 +197,13 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Foreground" Value="{DynamicResource RpAccent}" />
+        </Style>
+
+        <Style Selector="Button.tool:disabled /template/ ContentPresenter, Button.link:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.tool:disabled, Button.link:disabled">
+            <Setter Property="Opacity" Value="0.55" />
         </Style>
 
         <!-- Direction arrows in the analyze tree -->

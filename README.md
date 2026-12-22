@@ -14,6 +14,25 @@ and only then put in its place. When a file only needs new labels, it isn't copi
 
 ## What it does
 
+The start screen has a box per feature: **Plex Direct Play** for library folders, **Compress** for big new files.
+
+![The start screen](docs/images/8-home.png)
+
+- **Compress** (any video file)
+  - Turns Blu-rays, 4K and other big files into small ones Plex plays directly: H.265 10-bit at up to 1080p, AAC 5.1
+    or stereo sound, MKV. HDR becomes normal colour. Smaller pictures are never enlarged.
+  - **Tests quality first** (optional): short samples from all over the film are encoded and compared with the original
+    picture by picture (VMAF, a measure of how people see quality, from 0 to 100). It searches for the smallest setting
+    that keeps the quality, and shows the score, how much is lost, and the size to expect before anything is converted.
+  - Presets **Small**, **Like my library** and **High** aim for a score; **Custom** takes a bitrate, and can suggest one.
+  - **Compare 30 sec** makes a clip and shows original and compressed on either side of a line you move.
+  - Uses the NVIDIA graphics card (NVENC) when there is one, and recommends the processor (x265) when there isn't.
+  - Keeps the audio and subtitles in your languages, one main track each plus commentaries; a film with none of your
+    languages keeps its own. The new file is checked and read through before it takes the original's place. Originals are kept until you delete them, or deleted
+    straight away: your choice. Files that would hardly get smaller are skipped.
+
+  ![Compress: the size, quality and what is lost for each file](docs/images/9-compress.png)
+
 - **Plex Direct Play** (any video file)
   - The goal: every file plays in Plex without the server transcoding it (handy when Plex runs on a NAS).
   - One run does everything that's ticked: **Video**, **Audio**, **Subtitles** and **Cleaner**. Untick what you don't

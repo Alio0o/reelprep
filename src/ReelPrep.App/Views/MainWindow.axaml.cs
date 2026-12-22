@@ -41,12 +41,12 @@ public partial class MainWindow : Window
 
     // ---------- dropping a folder on the window ----------
 
-    private static string? DroppedPath(DragEventArgs e) =>
-        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).FirstOrDefault(p => !string.IsNullOrEmpty(p));
+    private static List<string> DroppedPaths(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().Where(p => p.Length > 0).ToList() ?? [];
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        bool ok = Vm is { IsBusy: false } && e.DataTransfer.Contains(DataFormat.File);
+        bool ok = Vm is { } vm && !(vm.IsDirect && vm.IsBusy) && !(vm.IsCompress && vm.Compress.IsBusy) && e.DataTransfer.Contains(DataFormat.File);
         e.DragEffects = ok ? DragDropEffects.Link : DragDropEffects.None;
         if (Vm != null) Vm.IsDropTarget = ok;
         e.Handled = true;
@@ -56,7 +56,7 @@ public partial class MainWindow : Window
     {
         if (Vm == null) return;
         Vm.IsDropTarget = false;
-        if (DroppedPath(e) is { } path) Vm.UseDropped(path);
+        Vm.Drop(DroppedPaths(e));
         e.Handled = true;
     }
 
@@ -83,12 +83,12 @@ public partial class MainWindow : Window
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         SaveLayout();
-        if (_closeConfirmed || Vm is not { IsBusy: true } vm) return;
+        if (_closeConfirmed || Vm is not { AnyBusy: true } vm) return;
         e.Cancel = true;
         if (!await vm.CanCloseAsync()) return;
         _closeConfirmed = true;
         // Let the stopped file finish cleaning up, then close for real.
-        for (int i = 0; i < 100 && vm.IsBusy; i++) await Task.Delay(100);
+        for (int i = 0; i < 100 && vm.AnyBusy; i++) await Task.Delay(100);
         Close();
     }
 
@@ -182,6 +182,8 @@ public partial class MainWindow : Window
             return new ToolsWindow(tools).ShowDialog(this);
         };
         vm.KeptOriginalsDialog = kept => new KeptOriginalsWindow(kept).ShowDialog(this);
+        vm.Compress.PickFilesDialog = PickVideos;
+        vm.Compress.CompareDialog = (name, preview) => { CompareWindow.Open(this, name, preview); return Task.CompletedTask; };
         vm.OptionsDialog = main => OptionsWindow.Edit(this, main);
         vm.Activity.CollectionChanged += OnActivityChanged;
         // Afterwards, not at once: the list changes while an item of this very menu is being clicked.
@@ -227,6 +229,16 @@ public partial class MainWindow : Window
             double y = sv.Offset.Y + at.Y - (sv.Viewport.Height - item.Bounds.Height) / 2;
             sv.Offset = new Vector(sv.Offset.X, Math.Clamp(y, 0, Math.Max(0, sv.Extent.Height - sv.Viewport.Height)));
         }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    private async Task<IReadOnlyList<string>> PickVideos()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose videos to compress", AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType("Videos") { Patterns = [.. ReelPrep.Core.Scan.Scanner.VideoExtensions.Select(x => "*" + x)] }],
+        });
+        return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
     }
 
     private async Task<string?> PickExe(string title)
