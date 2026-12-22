@@ -21,6 +21,9 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
 
     public static string WorkDir => Path.Join(Paths.DataDir, "compress");
 
+    /// <summary>Why the last film couldn't be converted in parts.</summary>
+    public string? WhyOnePiece { get; private set; }
+
     private string Ffmpeg => tools.PathOf(ToolId.Ffmpeg);
 
     public Task<MediaInfo> ProbeAsync(string path, CancellationToken ct) => FfprobeProbe.ProbeAsync(tools.PathOf(ToolId.Ffprobe), path, ct);
@@ -175,14 +178,17 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
                 return Failed($"Not enough free space: about {Runner.Size(estimate)} is needed next to the file, {Runner.Size(free)} is free.");
 
             bool card = encoder.UsesCard(o.Encoder);
-            var args = CompressArgs.Full(plan, s, encoder, card, temp);
-            report?.Command(path, ProcessRunner.Show(Ffmpeg, args));
-            var reader = new Runner.FfmpegProgressReader(plan.Duration, estimate);
             progress?.Invoke("Compressing", 0);
-            var r = await ProcessRunner.RunAsync(Ffmpeg, args, line => { if (reader.Read(line) is { } pct) progress?.Invoke("Compressing", pct); }, ct: ct, workingDir: root);
-            if (!r.Ok) return Failed("ffmpeg failed: " + LastLines(r));
-            if (!File.Exists(temp)) return Failed("ffmpeg finished but wrote nothing.");
-            if (r.Errors.Length > 0) report?.ToolOutput(path, r.Errors);
+            if (!card || !await InPartsAsync(plan, s, o, estimate, temp, progress, ct))
+            {
+                var args = CompressArgs.Full(plan, s, encoder, card, temp);
+                report?.Command(path, ProcessRunner.Show(Ffmpeg, args));
+                var reader = new Runner.FfmpegProgressReader(plan.Duration, estimate);
+                var r = await ProcessRunner.RunAsync(Ffmpeg, args, line => { if (reader.Read(line) is { } pct) progress?.Invoke("Compressing", pct); }, ct: ct, workingDir: root);
+                if (!r.Ok) return Failed("ffmpeg failed: " + LastLines(r));
+                if (!File.Exists(temp)) return Failed("ffmpeg finished but wrote nothing.");
+                if (r.Errors.Length > 0) report?.ToolOutput(path, r.Errors);
+            }
 
             progress?.Invoke("Checking", 100);
             if (Check(plan, await ProbeAsync(temp, ct)) is { } problem) return Failed("The new file didn't pass the check, so the original was kept: " + problem);
@@ -207,6 +213,73 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
         }
 
         FileResult Failed(string why) => new(FileOutcome.Failed, why, path, plan.Info.Size);
+    }
+
+    /// <summary>
+    /// Converts two or three parts of the picture at the same time and joins them into <paramref name="temp"/>. False when
+    /// that isn't possible or didn't work out for this file; the caller then converts it in one piece.
+    /// </summary>
+    internal async Task<bool> InPartsAsync(CompressPlan plan, EncodeSetting s, CompressOptions o, long estimate, string temp, ProgressHandler? progress, CancellationToken ct)
+    {
+        int count = Parts.CountFor(o.Speed, plan.Duration);
+        if (count < 2) return false;
+        var path = plan.Info.Path;
+        var ffprobe = tools.PathOf(ToolId.Ffprobe);
+        // The parts go on this PC's own drive: no extra writing to a NAS.
+        var dir = NewWorkDir();
+        try
+        {
+            if (Paths.FreeBytes(dir) is { } free && free < estimate + (1L << 30)) { Note($"not enough free space for the parts in {dir}"); return false; }
+            if (await Parts.FindAsync(ffprobe, plan, count, ct) is not { } parts) { Note("no safe places to divide it were found"); return false; }
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var done = new double[parts.Count];
+            var files = Enumerable.Range(0, parts.Count).Select(i => $"part{i}.mkv").ToList();
+            string? rest = plan.Audio.Count + plan.Subtitles.Count > 0 ? Path.Join(dir, "rest.mkv") : null;
+            string? problem = null;
+
+            async Task Run(List<string> args, Action<string>? onOutput = null)
+            {
+                report?.Command(path, ProcessRunner.Show(Ffmpeg, args));
+                try
+                {
+                    var r = await ProcessRunner.RunAsync(Ffmpeg, args, onOutput, ct: stop.Token, workingDir: dir);
+                    if (r.Errors.Length > 0) report?.ToolOutput(path, r.Errors);
+                    if (r.Ok) return;
+                    Interlocked.CompareExchange(ref problem, LastLines(r), null);
+                    stop.Cancel(); // the other parts are no use without this one
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            }
+
+            var work = files.Select((f, i) =>
+            {
+                double length = (parts.EndOf(i) ?? parts.Origin + plan.Duration) - parts.StartOf(i);
+                var reader = new Runner.FfmpegProgressReader(length, (long)(estimate * length / plan.Duration));
+                return Run(CompressArgs.Part(plan, s, encoder, parts, i, Path.Join(dir, f)), line =>
+                {
+                    if (reader.Read(line) is not { } pct) return;
+                    lock (done) { done[i] = pct; progress?.Invoke("Compressing", done.Average() * 0.98); }
+                });
+            }).ToList();
+            if (rest != null) work.Add(Run(CompressArgs.Rest(plan, rest)));
+            await Task.WhenAll(work);
+            ct.ThrowIfCancellationRequested();
+            if (problem != null) { Note(problem); return false; }
+
+            progress?.Invoke("Joining", 98);
+            var list = Path.Join(dir, "parts.txt");
+            await File.WriteAllTextAsync(list, CompressArgs.JoinList(parts, files), ct);
+            await Run(CompressArgs.Join(plan, parts, list, rest, temp));
+            ct.ThrowIfCancellationRequested();
+            problem ??= await Parts.CheckJoinsAsync(ffprobe, plan, parts, temp, ct);
+            if (problem == null) return true;
+            Note(problem);
+            return false;
+        }
+        finally { DeleteDir(dir); }
+
+        void Note(string why) { WhyOnePiece = why; report?.ToolOutput(path, $"Converted in one piece: {why}"); }
     }
 
     internal static string? Check(CompressPlan plan, MediaInfo made)

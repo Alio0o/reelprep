@@ -4,7 +4,7 @@ using ReelPrep.Core.Tools;
 namespace ReelPrep.Screens;
 
 /// <summary>
-/// Compress from the command line: --compress &lt;file&gt; [small|library|high|ultra|&lt;kbps&gt;] [--cpu] [--preview] [--to &lt;file&gt; | --replace]
+/// Compress from the command line: --compress &lt;file&gt; [small|library|high|ultra|&lt;kbps&gt;] [--cpu] [--normal|--fast|--fastest] [--preview] [--to &lt;file&gt; | --replace]
 /// Only measures by default. --to writes the compressed film somewhere else and leaves the original alone.
 /// </summary>
 internal static class CompressMode
@@ -18,6 +18,7 @@ internal static class CompressMode
     private static async Task<int> RunAsync(string file, string[] args)
     {
         var o = new CompressOptions();
+        foreach (var s in Enum.GetValues<CompressSpeed>()) if (args.Contains("--" + s, StringComparer.OrdinalIgnoreCase)) o.Speed = s;
         if (args.Contains("--cpu")) o.Encoder = EncoderChoice.Processor;
         var first = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "library";
         if (int.TryParse(first, out var kbps)) (o.Preset, o.CustomKbps) = (CompressPreset.Custom, kbps);
@@ -32,6 +33,13 @@ internal static class CompressMode
         foreach (var a in plan.Audio) Console.WriteLine("  audio " + a.Describe());
         foreach (var s in plan.Subtitles) Console.WriteLine("  subtitle " + s.Track.Describe());
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        int cq = Array.IndexOf(args, "--quality"); // convert at this quality, no test
+        if (cq >= 0)
+        {
+            var q = await c.EncodeAsync(plan, new(double.Parse(args[cq + 1], System.Globalization.CultureInfo.InvariantCulture)), o, null, default);
+            Console.WriteLine($"{o.Speed}: {q.Outcome} in {clock.Elapsed.TotalSeconds:0.0} s: {q.Message} {c.WhyOnePiece}");
+            return 0;
+        }
         var (best, all) = await c.TestAsync(plan, o, (s, p) => Console.WriteLine($"  {clock.Elapsed.TotalSeconds,5:0.0}s {s}"), default);
         foreach (var t in all) Console.WriteLine($"  {t.Setting}: {t.VideoKbps:0} kb/s, score {t.Score:0.00}, worst {t.Low:0.00}{(t == best ? "  <- picked" : "")}");
         Console.WriteLine($"Test took {clock.Elapsed.TotalSeconds:0} s. {plan.Info.Size / 1e9:0.00} GB -> about {plan.EstimateSize(best.VideoKbps) / 1e9:0.00} GB");

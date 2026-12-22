@@ -19,13 +19,16 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
 ![The start screen](docs/images/8-home.png)
 
 - **Compress** (any video file)
-  - Turns Blu-rays, 4K and other big files into small ones Plex plays directly: H.265 10-bit at up to 1080p, AAC 5.1
-    or stereo sound, MKV. HDR becomes normal colour. Smaller pictures are never enlarged.
+  - Turns Blu-rays, 4K and other big files into small ones Plex plays directly: H.265 10-bit at up to 1080p, AAC
+    sound with as many speakers as the original (up to 7.1), MKV. HDR becomes normal colour. Smaller pictures are never enlarged.
   - **Tests quality first** (optional): short samples from all over the film are encoded and compared with the original
     picture by picture (VMAF, a measure of how people see quality, from 0 to 100). It searches for the smallest setting
     that keeps the quality, and shows the score, how much is lost, and the size to expect before anything is converted.
   - Presets **Small**, **Like my library**, **High** and **Ultra** aim for a score; **Custom** takes a bitrate, and can suggest one.
   - **Compare 30 sec** makes a clip and shows original and compressed on either side of a line you move.
+  - **Speed**: Normal, Fast or Fastest converts a film in one, two or three parts at the same time on the graphics card
+    and joins them without converting again. Same quality; Normal leaves the card free for other work.
+  - **Test only the first video**: for a season from one source, the others use the first one's quality setting.
   - Uses the NVIDIA graphics card (NVENC) when there is one, and recommends the processor (x265) when there isn't.
   - Keeps the audio and subtitles in your languages, one main track each plus commentaries; a film with none of your
     languages keeps its own. The new file is checked and read through before it takes the original's place. Originals are kept until you delete them, or deleted

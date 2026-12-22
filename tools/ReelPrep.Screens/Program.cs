@@ -30,6 +30,21 @@ internal static class Program
         Save(window, outDir, "22-compress-narrow");
         window.Width = 1440;
         vm.Compress.IsLibrary = true;
+        if (vm.Compress.Rows.Count > 2)
+        {
+            // A season: only the first is tested, a different kind of file still gets its own test.
+            vm.Compress.TestFirstOnly = true;
+            vm.Compress.SpeedIndex = 2;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Wait(vm.Compress.TestAllCommand.ExecuteAsync(null));
+            Console.WriteLine($"Tested {vm.Compress.Rows.Count} in {clock.Elapsed.TotalSeconds:0} s");
+            Save(window, outDir, "28-compress-season");
+            Wait(vm.Compress.StartCommand.ExecuteAsync(null));
+            Save(window, outDir, "29-compress-season-done");
+            foreach (var r in vm.Compress.Rows) Console.WriteLine($"{r.Name}: {r.Quality} | {r.QualityDetail} | {r.After} | {r.Status} | shared {r.TrialShared}");
+            Console.WriteLine($"{vm.Compress.Message} {vm.Compress.Error}");
+            return 0;
+        }
         Core.Compress.Preview? preview = null;
         vm.Compress.CompareDialog = (_, p) => { preview = p; return Task.CompletedTask; };
         Wait(vm.Compress.TestAllCommand.ExecuteAsync(null));

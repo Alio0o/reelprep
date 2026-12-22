@@ -116,6 +116,14 @@
                                 <ComboBoxItem Content="Processor" />
                             </ComboBox>
                         </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" IsEnabled="{Binding CanPickSpeed}">
+                            <TextBlock Classes="secondary" Text="Speed" VerticalAlignment="Center" />
+                            <ComboBox SelectedIndex="{Binding SpeedIndex}" MinWidth="110" ToolTip.Tip="How much of the graphics card to use: a film is converted in one, two or three parts at the same time and joined. The quality is the same.">
+                                <ComboBoxItem Content="Normal" />
+                                <ComboBoxItem Content="Fast" />
+                                <ComboBoxItem Content="Fastest" />
+                            </ComboBox>
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Classes="secondary" Text="Audio" VerticalAlignment="Center" />
                             <Button Classes="tool" Content="{Binding AudioText}">
@@ -137,6 +145,7 @@
                             </Button>
                         </StackPanel>
                         <CheckBox Content="Test quality before converting" IsChecked="{Binding TestQuality}" ToolTip.Tip="About a minute per video. Finds the smallest setting that keeps the quality, and shows how much is lost. Off: goes straight to the whole file with the usual setting." />
+                        <CheckBox Content="Test only the first video" IsChecked="{Binding TestFirstOnly}" IsVisible="{Binding ShowTestFirst}" ToolTip.Tip="For a season from one source: the first video is tested, and the others use the same quality setting without a test. A video with a different size or format still gets its own test." />
                     </WrapPanel>
                     <WrapPanel ItemSpacing="22">
                         <RadioButton GroupName="originals" Content="Keep the originals until I delete them" IsChecked="{Binding KeepOriginals}" />

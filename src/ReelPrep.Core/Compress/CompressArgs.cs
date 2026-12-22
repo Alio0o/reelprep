@@ -56,18 +56,68 @@ public static class CompressArgs
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats" };
         if (card) a.AddRange(["-hwaccel", "cuda"]);
         a.AddRange(["-i", p.Info.Path, "-map", $"0:{p.Video.Id}"]);
+        AddRest(a, p, () => a.AddRange(["-vf", Filters(p, enc), .. Encoder(s, enc, card), "-metadata:s:v:0", "title=Video"]));
+        a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
+        return a;
+    }
+
+    /// <summary>One part of the picture, starting at time 0. Frames are given to parts by their own times, half a frame
+    /// away from the cut, so none is lost or doubled.</summary>
+    public static List<string> Part(CompressPlan p, EncodeSetting s, EncoderInfo enc, PartPlan parts, int part, string target)
+    {
+        double start = parts.StartOf(part), half = parts.FrameTime / 2;
+        var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats", "-hwaccel", "cuda", "-copyts" };
+        if (part > 0) a.AddRange(["-ss", Exact(Math.Max(0, start - half - parts.Origin))]);
+        a.AddRange(["-i", p.Info.Path, "-map", $"0:{p.Video.Id}", "-an", "-sn", "-dn", "-map_chapters", "-1"]);
+        var trim = $"trim=start={Exact(start - half)}" + (parts.EndOf(part) is { } end ? $":end={Exact(end - half)}" : "");
+        a.AddRange(["-vf", $"{trim},setpts=PTS-({Exact(start)})/TB,{Filters(p, enc)}", .. Encoder(s, enc, true), "-f", "matroska", target]);
+        return a;
+    }
+
+    /// <summary>Everything but the picture, from the original in one go: sound never has a seam.</summary>
+    public static List<string> Rest(CompressPlan p, string target)
+    {
+        var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-i", p.Info.Path };
+        AddRest(a, p, () => { });
+        a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
+        return a;
+    }
+
+    /// <summary>The list ffmpeg joins the parts from. The lengths are given, so that each part starts exactly where its first frame was.</summary>
+    public static string JoinList(PartPlan parts, IReadOnlyList<string> files) => string.Concat(files.Select((f, i) =>
+        $"file '{f}'\n" + (parts.EndOf(i) is { } end ? $"duration {Exact(end - parts.StartOf(i))}\n" : "")));
+
+    /// <summary>Puts the parts one after the other and adds the rest, without converting anything again.</summary>
+    public static List<string> Join(CompressPlan p, PartPlan parts, string list, string? rest, string target)
+    {
+        var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-copyts",
+            "-itsoffset", Exact(parts.First - parts.Origin), "-f", "concat", "-safe", "0", "-i", list };
+        if (rest != null) a.AddRange(["-i", rest]);
+        a.AddRange(["-map", "0:v:0"]);
+        if (rest != null) a.AddRange(["-map", "1", "-map_chapters", "1"]);
+        // No -map_metadata here, not even for the video: any of them stops ffmpeg copying the other tracks' languages and names.
+        a.AddRange(["-c", "copy", "-metadata", $"title={TaskHelpers.CleanTitle(p.Info.Path)}", "-metadata:s:v:0", "title=Video",
+            "-disposition:v:0", p.Video.Default ? "default" : "0", "-max_muxing_queue_size", "9999", "-f", "matroska", target]);
+        return a;
+    }
+
+    private static string Exact(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+
+    /// <summary>Sound, subtitles, fonts, chapters and the title. <paramref name="video"/> adds the picture's own settings.</summary>
+    private static void AddRest(List<string> a, CompressPlan p, Action video)
+    {
         foreach (var t in p.Audio) a.AddRange(["-map", $"0:{t.Track.Id}"]);
         foreach (var t in p.Subtitles) a.AddRange(["-map", $"0:{t.Track.Id}"]);
         bool fonts = p.Info.Attachments > 0 && p.Subtitles.Any(t => Codecs.Key(t.Track.Codec) == "ass");
         if (fonts) a.AddRange(["-map", "0:t?"]);
         a.AddRange(["-map_chapters", "0", "-map_metadata:g", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1", "-map_metadata:s:s", "-1"]);
         a.AddRange(["-metadata", $"title={TaskHelpers.CleanTitle(p.Info.Path)}"]);
-        a.AddRange(["-vf", Filters(p, enc), .. Encoder(s, enc, card), "-metadata:s:v:0", "title=Video"]);
+        video();
         for (int i = 0; i < p.Audio.Count; i++)
         {
             var t = p.Audio[i];
             if (t.Copy) a.AddRange([$"-c:a:{i}", "copy"]);
-            else a.AddRange([$"-c:a:{i}", "aac", $"-b:a:{i}", $"{t.Kbps}k", $"-filter:a:{i}", "aformat=channel_layouts=" + (t.Channels switch { 6 => "5.1", 1 => "mono", _ => "stereo" })]);
+            else a.AddRange([$"-c:a:{i}", "aac", $"-b:a:{i}", $"{t.Kbps}k", $"-filter:a:{i}", Speakers(t)]);
             a.AddRange([$"-metadata:s:a:{i}", $"language={Iso(t.Track)}", $"-metadata:s:a:{i}", "title=" + (t.Commentary ? "Commentary" : "Audio"),
                         $"-disposition:a:{i}", t.Commentary ? "comment" : i == 0 || p.Audio.Take(i).All(x => x.Commentary) ? "default" : "0"]);
         }
@@ -81,9 +131,20 @@ public static class CompressArgs
             a.AddRange([$"-disposition:s:{i}", disposition.Length > 0 ? disposition : "0"]);
         }
         if (fonts) a.AddRange(["-c:t", "copy"]);
-        a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
-        return a;
     }
+
+    /// <summary>As many speakers as the original, up to 7.1.</summary>
+    internal static string Speakers(AudioPlan t) => t.Channels switch
+    {
+        // Dolby Atmos as 5.1 plus two height speakers. AAC has no such layout, and ffmpeg's own conversion to 7.1 leaves
+        // the back speakers silent and turns everything down: put the heights there, the rest as it was. (Not with "pan":
+        // it takes this for a plain reorder and then converts the layout again.)
+        8 when t.Track.ChannelLayout?.StartsWith("5.1.2", StringComparison.Ordinal) == true => "channelmap=map=0|1|2|3|6|7|4|5:channel_layout=7.1",
+        8 => "aformat=channel_layouts=7.1",
+        6 => "aformat=channel_layouts=5.1",
+        1 => "aformat=channel_layouts=mono",
+        _ => "aformat=channel_layouts=stereo",
+    };
 
     private static string Iso(Track t) => Language.Identify(t).Code;
 

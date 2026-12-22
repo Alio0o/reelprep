@@ -21,6 +21,8 @@ public sealed partial class CompressRow(string path) : ObservableObject
     /// <summary>The trial measured for the settings now picked (a change of settings clears it).</summary>
     public Trial? Trial { get; set; }
     public Dictionary<string, Trial> Measured { get; } = [];
+    /// <summary>The trial was measured on another video of the batch.</summary>
+    public bool TrialShared { get; set; }
     public bool Finished { get; set; }
 
     [ObservableProperty] public partial string Now { get; set; } = "Reading…";
@@ -84,7 +86,7 @@ public sealed partial class CompressViewModel : ObservableObject
 
     private void Refresh()
     {
-        foreach (var n in new[] { nameof(IsIdle), nameof(HasRows), nameof(CanStart), nameof(HasKept), nameof(KeptText), nameof(HomeText) }) OnPropertyChanged(n);
+        foreach (var n in new[] { nameof(IsIdle), nameof(HasRows), nameof(CanStart), nameof(HasKept), nameof(KeptText), nameof(HomeText), nameof(ShowTestFirst) }) OnPropertyChanged(n);
     }
 
     // ---------- settings ----------
@@ -99,7 +101,7 @@ public sealed partial class CompressViewModel : ObservableObject
     {
         if (!on || _o.Preset == p) return;
         _o.Preset = p;
-        foreach (var n in new[] { nameof(IsSmall), nameof(IsLibrary), nameof(IsHigh), nameof(IsCustom) }) OnPropertyChanged(n);
+        foreach (var n in new[] { nameof(IsSmall), nameof(IsLibrary), nameof(IsHigh), nameof(IsUltra), nameof(IsCustom) }) OnPropertyChanged(n);
         SettingsChanged();
     }
 
@@ -131,7 +133,31 @@ public sealed partial class CompressViewModel : ObservableObject
         }
     }
 
-    public bool TestQuality { get => _o.TestQuality; set { _o.TestQuality = value; OnPropertyChanged(); Save(); } }
+    public bool TestQuality { get => _o.TestQuality; set { _o.TestQuality = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShowTestFirst)); Save(); } }
+
+    /// <summary>A season from one source: one test is enough. Only offered when there's more than one video.</summary>
+    public bool ShowTestFirst => Rows.Count > 1 && _o.TestQuality;
+    public bool TestFirstOnly
+    {
+        get => _o.TestFirstOnly;
+        set { if (_o.TestFirstOnly == value) return; _o.TestFirstOnly = value; OnPropertyChanged(); SettingsChanged(); }
+    }
+
+    /// <summary>0: normal, 1: fast, 2: fastest.</summary>
+    public int SpeedIndex
+    {
+        get => Math.Clamp((int)_o.Speed, 1, 3) - 1;
+        set
+        {
+            if (value < 0 || value == SpeedIndex) return;
+            _o.Speed = (CompressSpeed)(value + 1);
+            OnPropertyChanged();
+            ShowEncoder();
+            Save();
+        }
+    }
+    /// <summary>The processor already uses all of its cores for one film.</summary>
+    public bool CanPickSpeed => _encoder?.UsesCard(_o.Encoder) ?? _o.Encoder != EncoderChoice.Processor;
 
     public bool KeepOriginals
     {
@@ -167,7 +193,18 @@ public sealed partial class CompressViewModel : ObservableObject
     private void SettingsChanged()
     {
         Save();
-        foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { r.Trial = r.Measured.GetValueOrDefault(Key); ShowPlan(r); }
+        foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { r.Trial = r.Measured.GetValueOrDefault(Key); r.TrialShared = false; }
+        foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { Share(r); ShowPlan(r); }
+    }
+
+    /// <summary>With "test only the first", takes over the result of a video already tested, if it's the same kind of picture.</summary>
+    private bool Share(CompressRow r)
+    {
+        if (!_o.TestFirstOnly || r.Plan == null || r.Trial != null) return false;
+        if (Rows.FirstOrDefault(x => x != r && x.Plan?.Kind == r.Plan.Kind && x.Measured.ContainsKey(Key)) is not { } first) return false;
+        r.Trial = first.Measured[Key];
+        r.TrialShared = true;
+        return true;
     }
 
     private void ShowPlan(CompressRow r)
@@ -180,8 +217,8 @@ public sealed partial class CompressViewModel : ObservableObject
         if (r.Trial is { } t)
         {
             r.After = "about " + Format.Size(p.EstimateSize(t.VideoKbps));
-            r.Quality = $"{t.Score:0}/100";
-            r.QualityDetail = $"about {t.Lost:0.#}% lost · {t.VideoKbps:N0} kb/s";
+            r.Quality = r.TrialShared ? $"about {t.Score:0}/100" : $"{t.Score:0}/100";
+            r.QualityDetail = r.TrialShared ? "from the first video's test" : $"about {t.Lost:0.#}% lost · {t.VideoKbps:N0} kb/s";
             if (TooSmallToHelp(p, t)) { r.State = "warn"; r.Status = "Already small: compressing it saves little"; }
         }
         else
@@ -211,7 +248,13 @@ public sealed partial class CompressViewModel : ObservableObject
     private void ShowEncoder()
     {
         if (_encoder == null) return;
-        EncoderText = _encoder.Describe(_o.Encoder);
+        EncoderText = _encoder.Describe(_o.Encoder) + (!_encoder.UsesCard(_o.Encoder) ? "" : _o.Speed switch
+        {
+            CompressSpeed.Fastest => " · Fastest: 3 parts at once, about 30% quicker. Uses all of the card's video encoder; best when you're away.",
+            CompressSpeed.Fast => " · Fast: 2 parts at once, about 20% quicker. Leaves a little room for other work.",
+            _ => " · Normal: one piece at a time. Leaves the most room for other work.",
+        });
+        OnPropertyChanged(nameof(CanPickSpeed));
         HasCard = _encoder.GraphicsCard;
     }
 
@@ -335,6 +378,7 @@ public sealed partial class CompressViewModel : ObservableObject
     private async Task<Trial> TestRowAsync(Compressor c, CompressRow r, CancellationToken ct)
     {
         if (r.Trial is { } known) return known;
+        if (Share(r)) { ShowPlan(r); return r.Trial!; }
         Begin(r, "Testing quality");
         var (best, _) = await c.TestAsync(r.Plan!, _o.Clone(), Progress(r), ct);
         r.Trial = r.Measured[Key] = best;
@@ -385,7 +429,7 @@ public sealed partial class CompressViewModel : ObservableObject
         if (!CanStart) return;
         var rows = Rows.Where(r => r is { Plan: not null, Finished: false }).ToList();
         if (_main.ConfirmDialog != null && !await _main.ConfirmDialog($"Compress {Format.Plural(rows.Count, "video")}?",
-                (_o.TestQuality ? "Each video is tested on short samples first, then the whole file is converted.\n" : "The whole files are converted without a quality test.\n")
+                (_o.TestQuality ? (_o.TestFirstOnly && rows.Count > 1 ? "The first video is tested on short samples; the others like it use the same setting.\n" : "Each video is tested on short samples first, then the whole file is converted.\n") : "The whole files are converted without a quality test.\n")
                 + "The new file is checked before it takes the original's place.\n\n"
                 + (_o.KeepOriginals ? "The originals are kept until you delete them with the button at the bottom (or for " + _main.Settings.KeepDays + " days)."
                                     : "The originals are deleted for good as soon as each new file is in place. This can't be undone."), "Start")) return;
@@ -396,7 +440,7 @@ public sealed partial class CompressViewModel : ObservableObject
             // One setting for the whole batch, whatever is clicked meanwhile.
             var o = _o.Clone();
             var folder = Path.GetDirectoryName(rows[0].Path)!;
-            using var report = new RunReport("Compress", folder, $"Preset: {o.Preset}{(o.Preset == CompressPreset.Custom ? $" {o.CustomKbps} kb/s" : "")}{Environment.NewLine}Originals: {(o.KeepOriginals ? "kept until deleted" : "deleted once the new file is in place")}", DateTime.Now);
+            using var report = new RunReport("Compress", folder, $"Preset: {o.Preset}{(o.Preset == CompressPreset.Custom ? $" {o.CustomKbps} kb/s" : "")}{Environment.NewLine}Speed: {o.Speed}{Environment.NewLine}Originals: {(o.KeepOriginals ? "kept until deleted" : "deleted once the new file is in place")}", DateTime.Now);
             var c = await ReadyAsync(report, ct);
             int ok = 0, failed = 0, skipped = 0;
             long saved = 0;

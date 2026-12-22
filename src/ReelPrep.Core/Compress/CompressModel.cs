@@ -13,6 +13,10 @@ public sealed class CompressOptions
     /// <summary>Video bitrate for the Custom preset.</summary>
     public int CustomKbps { get; set; } = 2500;
     public EncoderChoice Encoder { get; set; } = EncoderChoice.Auto;
+    /// <summary>On the graphics card: how many parts of a film are converted at the same time.</summary>
+    public CompressSpeed Speed { get; set; } = CompressSpeed.Fast;
+    /// <summary>In a batch, test the first video only and use its setting for the others like it (a season from one source).</summary>
+    public bool TestFirstOnly { get; set; }
     /// <summary>Encode short samples first and measure them against the original, to pick the setting and show what is lost.</summary>
     public bool TestQuality { get; set; } = true;
     public bool KeepOriginals { get; set; } = true;
@@ -21,7 +25,7 @@ public sealed class CompressOptions
 
     public CompressOptions Clone() => new()
     {
-        Preset = Preset, CustomKbps = CustomKbps, Encoder = Encoder, TestQuality = TestQuality, KeepOriginals = KeepOriginals,
+        Preset = Preset, CustomKbps = CustomKbps, Encoder = Encoder, TestQuality = TestQuality, Speed = Speed, TestFirstOnly = TestFirstOnly, KeepOriginals = KeepOriginals,
         AudioLanguages = [.. AudioLanguages], SubtitleLanguages = [.. SubtitleLanguages],
     };
 }
@@ -72,6 +76,9 @@ public sealed class CompressPlan
     public required IReadOnlyList<AudioPlan> Audio { get; init; }
     public required IReadOnlyList<SubtitlePlan> Subtitles { get; init; }
 
+    /// <summary>Videos that one test can stand for: the same kind of picture.</summary>
+    public string Kind => $"{Codecs.Key(Video.Codec)}/{Video.Width}x{Height * Video.Width / Math.Max(1, Width)}/{Width}/{Video.IsHdr}/{Interlaced}";
+
     public bool Scales => Width != Video.Width || Height != Video.Height;
     public bool Interlaced => Video.FieldOrder is "tt" or "bb" or "tb" or "bt";
     public double Duration => Info.DurationSeconds;
@@ -117,10 +124,10 @@ public sealed class CompressPlan
         return main.Concat(pool.Where(IsCommentary)).OrderBy(t => t.TypeIndex).Select(t =>
         {
             bool commentary = IsCommentary(t);
-            int channels = commentary ? Math.Clamp(t.Channels, 1, 2) : t.Channels >= 6 ? 6 : t.Channels == 1 ? 1 : 2;
-            int kbps = commentary || channels == 1 ? 128 : channels == 6 ? 320 : 256;
+            int channels = commentary ? Math.Clamp(t.Channels, 1, 2) : t.Channels >= 8 ? 8 : t.Channels >= 5 ? 6 : t.Channels == 1 ? 1 : 2;
+            int kbps = commentary || channels == 1 ? 128 : channels == 8 ? 448 : channels == 6 ? 320 : 256;
             // Already plays in Plex and is about as small: a second lossy encode would only cost quality.
-            bool copy = AudioConverterTask.PlexReady.Contains(Codecs.Key(t.Codec)) && t.BitRate > 0 && t.BitRate <= kbps * 1400L;
+            bool copy = AudioConverterTask.PlexReady.Contains(Codecs.Key(t.Codec)) && t.BitRate > 0 && t.BitRate <= (channels == 8 ? 768_000 : kbps * 1400L);
             return new AudioPlan(t, copy, channels, kbps, commentary);
         }).ToList();
     }
