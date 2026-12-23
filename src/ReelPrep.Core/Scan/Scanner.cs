@@ -35,14 +35,45 @@ public static class Scanner
     public static bool IsOldScriptFolder(string name) =>
         OldScriptFolderNames.Any(n => name.Equals(n, StringComparison.OrdinalIgnoreCase) || name.StartsWith(n + "_", StringComparison.OrdinalIgnoreCase));
 
-    public static ScanResult Scan(string root, Action<ScanProgress>? progress = null, CancellationToken ct = default)
+    /// <summary>
+    /// The folder to work from for videos (and folders) picked one by one: the one they're in, or the nearest one that holds
+    /// them all. Null when there is none, e.g. they're on different drives.
+    /// </summary>
+    public static string? CommonFolder(IReadOnlyList<string> paths)
+    {
+        var dir = paths.Count == 0 ? null : Path.GetDirectoryName(paths[0]);
+        while (dir != null && !paths.All(p => p.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))) dir = Path.GetDirectoryName(dir);
+        return dir;
+    }
+
+    /// <param name="only">Just these videos, and everything in these folders, instead of all of <paramref name="root"/>.</param>
+    public static ScanResult Scan(string root, Action<ScanProgress>? progress = null, CancellationToken ct = default, IReadOnlyList<string>? only = null)
     {
         var result = new ScanResult();
         int folders = 0;
         long bytes = 0;
         var last = DateTime.MinValue;
         var stack = new Stack<string>();
-        stack.Push(root);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (only is not { Count: > 0 }) stack.Push(root);
+        else
+        {
+            foreach (var path in only)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (Directory.Exists(path)) { stack.Push(path); continue; }
+                try
+                {
+                    var f = new FileInfo(path);
+                    if (!f.Exists) { result.Errors.Add($"{path}: it isn't there any more."); continue; }
+                    if (!VideoExtensions.Contains(f.Extension) || !seen.Add(f.FullName)) continue;
+                    result.Files.Add(new ScannedFile(f.FullName, Path.GetRelativePath(root, f.FullName), f.Length, f.LastWriteTimeUtc));
+                    bytes += f.Length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { result.Errors.Add($"{path}: {ex.Message}"); }
+            }
+            folders = result.Files.Select(f => Path.GetDirectoryName(f.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        }
         var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System, RecurseSubdirectories = false };
         // Hidden folders are skipped (thumbnails, sync tools, our own .reelprep); hidden files are still looked at,
         // because the unfinished files a crash can leave behind are hidden.
@@ -69,6 +100,7 @@ public static class Scanner
                     if (!VideoExtensions.Contains(f.Extension)) continue;
                     // The old scripts' temporary files.
                     if (f.Name.StartsWith('.') && (f.Name.EndsWith(".tmp.mkv", StringComparison.OrdinalIgnoreCase) || f.Name.EndsWith(".audio-converting.mkv", StringComparison.OrdinalIgnoreCase))) continue;
+                    if (!seen.Add(f.FullName)) continue;
                     result.Files.Add(new ScannedFile(f.FullName, Path.GetRelativePath(root, f.FullName), f.Length, f.LastWriteTimeUtc));
                     bytes += f.Length;
                 }

@@ -182,6 +182,7 @@ public partial class MainWindow : Window
             return new ToolsWindow(tools).ShowDialog(this);
         };
         vm.KeptOriginalsDialog = kept => new KeptOriginalsWindow(kept).ShowDialog(this);
+        vm.PickVideosDialog = () => PickVideos("Choose the videos to check");
         vm.Compress.PickFilesDialog = () => PickVideos("Choose videos to compress");
         vm.Versions.PickFilesDialog = () => PickVideos("Choose 2 to 4 versions of the same film");
         vm.Versions.SideBySideDialog = pictures => { CompareWindow.Open(this, pictures); return Task.CompletedTask; };

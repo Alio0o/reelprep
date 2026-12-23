@@ -117,6 +117,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // ---------- dialogs (set by the window) ----------
     public Func<string, string, string, Task<bool>>? ConfirmDialog { get; set; }
     public Func<FolderPickerViewModel, Task<bool>>? FolderPickerDialog { get; set; }
+    public Func<Task<IReadOnlyList<string>>>? PickVideosDialog { get; set; }
     public Func<ToolsViewModel, Task>? ToolsDialog { get; set; }
     public Func<KeptOriginalsViewModel, Task>? KeptOriginalsDialog { get; set; }
     public Func<MainWindowViewModel, Task<bool>>? OptionsDialog { get; set; }
@@ -125,6 +126,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // ---------- folder and task ----------
 
     [ObservableProperty] public partial string Folder { get; set; }
+
+    /// <summary>The videos (or folders) picked one by one inside <see cref="Folder"/>; empty: everything in it.</summary>
+    [ObservableProperty] public partial IReadOnlyList<string> Only { get; set; } = [];
+    private bool _onlyAnalyzed;
+    partial void OnOnlyChanged(IReadOnlyList<string> value) { _onlyAnalyzed = false; Notify(nameof(FolderLabel), nameof(FolderSubtitle)); }
+
+    /// <summary>"3 videos" or "2 folders", or "4 items" when it's a bit of both.</summary>
+    private string OnlyText => Format.Plural(Only.Count, Only.All(IsVideo) ? "video" : Only.Any(IsVideo) ? "item" : "folder");
+    private static bool IsVideo(string path) => ReelPrep.Core.Scan.Scanner.VideoExtensions.Contains(Path.GetExtension(path));
+
     [ObservableProperty] public partial ResultsViewModel? Results { get; set; }
     [ObservableProperty] public partial string? Error { get; set; }
     [ObservableProperty] public partial bool IsAnalyzing { get; set; }
@@ -145,8 +156,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool IsBusy => IsAnalyzing || IsRunning;
     public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
     public bool FolderIsNetwork => HasFolder && Paths.IsNetwork(Folder);
-    public string FolderLabel => HasFolder ? (Path.GetFileName(Folder.TrimEnd('\\')) is { Length: > 0 } n ? n : Folder) : "Choose a folder";
-    public string FolderSubtitle => HasFolder ? Folder : "A drive, a USB disk or a NAS share (\\\\server\\share)";
+    public string FolderLabel => Only.Count == 1 ? Path.GetFileName(Only[0]) : Only.Count > 1 ? OnlyText : HasFolder ? (Path.GetFileName(Folder.TrimEnd('\\')) is { Length: > 0 } n ? n : Folder) : "Choose a folder";
+    public string FolderSubtitle => Only.Count > 0 ? $"Only {(Only.Count == 1 ? "this video" : "these")}, in {Folder}" : HasFolder ? Folder : "A drive, a USB disk or a NAS share (\\\\server\\share)";
     public bool HasResults => Results != null;
     public bool ShowEmptyState => Results == null && !IsBusy;
     public bool CanAnalyze => HasFolder && !IsBusy;
@@ -580,7 +591,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (IsBusy) return;
         try { folder = Paths.Normalize(folder); } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { Error = ex.Message; return; }
         Page = "direct";
-        bool changed = !folder.Equals(Folder, StringComparison.OrdinalIgnoreCase);
+        bool changed = Only.Count > 0 || !folder.Equals(Folder, StringComparison.OrdinalIgnoreCase);
+        Only = [];
         Folder = folder;
         Settings.Remember(folder);
         Settings.Save();
@@ -588,6 +600,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
         foreach (var f in Settings.RecentFolders) RecentFolders.Add(f);
         if (changed) { Results = null; BringBackAnalysis(); }
         Error = null;
+    }
+
+    /// <summary>Works on just these videos (or several folders), not on everything around them. The recent folders stay as they are.</summary>
+    public void UseOnly(IReadOnlyList<string> paths)
+    {
+        if (IsBusy) return;
+        if (ReelPrep.Core.Scan.Scanner.CommonFolder(paths) is not { } folder) { Error = "These are on different drives. Add the ones from one drive at a time."; return; }
+        Page = "direct";
+        Results = null;
+        Folder = folder;
+        Only = paths;
+        Error = null;
+    }
+
+    [RelayCommand]
+    private async Task ChooseVideos()
+    {
+        if (PickVideosDialog == null || IsBusy) return;
+        var picked = await PickVideosDialog();
+        if (picked.Count > 0) UseDropped(picked);
     }
 
     // ---------- analyze ----------
@@ -605,7 +637,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private void BringBackAnalysis()
     {
-        if (!_started || IsBusy || !ProbeCache.Enabled || !Settings.WasAnalyzed(Folder) || !Directory.Exists(Folder)) return;
+        if (!_started || IsBusy || !ProbeCache.Enabled || !(Only.Count > 0 ? _onlyAnalyzed : Settings.WasAnalyzed(Folder)) || !Directory.Exists(Folder)) return;
         Avalonia.Threading.Dispatcher.UIThread.Post(async () => { if (!IsBusy) await AnalyzeAsync(auto: true); });
     }
 
@@ -627,18 +659,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
         BeginAnalyzeProgress();
         var started = DateTime.Now;
         var chain = Chain;
+        var only = Only;
+        var what = only.Count == 0 ? Folder : only.Count == 1 ? only[0] : $"{OnlyText} in {Folder}";
         Log(auto
-            ? $"Bringing back the analysis of {Folder} for the {chain.ProseName}: only new or changed files are read…"
-            : $"Analyzing {Folder} for the {chain.ProseName}…");
+            ? $"Bringing back the analysis of {what} for the {chain.ProseName}: only new or changed files are read…"
+            : $"Analyzing {what} for the {chain.ProseName}…");
         try
         {
-            var result = await Analyzer.AnalyzeAsync(Folder, chain, Tools, OnAnalyzeProgress, OnPlanned, _cts.Token);
+            var result = await Analyzer.AnalyzeAsync(Folder, chain, Tools, OnAnalyzeProgress, OnPlanned, _cts.Token, only);
             foreach (var line in result.Recovered) Log(line);
             foreach (var old in result.Scan.OldScriptFolders) Log($"Skipped a folder left by the old scripts: {old}");
             foreach (var err in result.Scan.Errors.Take(20)) Log("Couldn't read " + err);
             Results = new ResultsViewModel(result, chain);
-            Settings.AnalyzedFolders[result.Root] = DateTime.UtcNow;
-            Settings.Save();
+            if (only.Count > 0) _onlyAnalyzed = true;
+            else
+            {
+                Settings.AnalyzedFolders[result.Root] = DateTime.UtcNow;
+                Settings.Save();
+            }
             Log($"Analyzed {Format.Plural(result.Plans.Count, "video")} in {Format.Duration(DateTime.Now - started)}. {SummaryText}");
         }
         catch (OperationCanceledException) { Log("Analyze stopped."); }
@@ -734,6 +772,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 row.SetResult(result);
                 Results.RefreshParents(row);
                 FileFinished(row, result);
+                // The new file can have another name (AVI becomes MKV): analyzing again finds it.
+                if (result.Ok && result.Output is { } output && !Paths.Cmp.Equals(output, row.Plan.Path) && Only.Contains(row.Plan.Path, StringComparer.OrdinalIgnoreCase))
+                {
+                    Only = [.. Only.Select(p => p.Equals(row.Plan.Path, StringComparison.OrdinalIgnoreCase) ? output : p)];
+                    _onlyAnalyzed = true;
+                }
                 if (result.Ok) ok++;
                 else if (result.Outcome == FileOutcome.Stopped) stopped++;
                 else if (result.Outcome == FileOutcome.Failed) { failed++; Log($"Failed: {row.Name}: {result.Message}"); }
@@ -818,8 +862,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Shown over the window while a folder is dragged onto it.</summary>
     [ObservableProperty] public partial bool IsDropTarget { get; set; }
 
-    public string DropTitle => IsCompress ? "Drop to compress" : IsCompare ? "Drop to compare" : IsHome ? "Drop a folder or videos" : "Drop to open this folder";
-    public string DropHint => IsCompress ? "Videos, or a folder of them" : IsCompare ? "2 to 4 versions of the same film" : IsHome ? "A folder opens in Plex Direct Play, videos open in Compress" : "A file opens the folder it's in";
+    public string DropTitle => IsCompress ? "Drop to compress" : IsCompare ? "Drop to compare" : IsHome ? "Drop a folder or videos" : "Drop to open";
+    public string DropHint => IsCompress ? "Videos, or a folder of them" : IsCompare ? "2 to 4 versions of the same film" : IsHome ? "A folder opens in Plex Direct Play, videos open in Compress" : "A folder, or only the videos you want";
 
     partial void OnIsDropTargetChanged(bool value) => Notify(nameof(DropTitle), nameof(DropHint));
 
@@ -829,18 +873,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (paths.Count == 0) return;
         if (IsCompare) _ = Versions.AddAsync(paths);
         else if (IsCompress || (IsHome && !Directory.Exists(paths[0]))) { Page = "compress"; _ = Compress.AddAsync(paths); }
-        else UseDropped(paths[0]);
+        else UseDropped(paths);
     }
 
-    /// <summary>A folder (or a file: its folder) dropped on the window becomes the folder to analyze.</summary>
-    public void UseDropped(string path)
+    /// <summary>One folder dropped on the window becomes the folder to analyze; videos (or several folders) are analyzed on their own.</summary>
+    public void UseDropped(IReadOnlyList<string> paths)
     {
-        if (IsBusy) { Page = "direct"; Error = "ReelPrep is busy; drop the folder again once it has finished."; return; }
-        string folder = Directory.Exists(path) ? path : File.Exists(path) ? Path.GetDirectoryName(path)! : "";
-        if (folder.Length == 0) { Error = $"Can't open {path}."; return; }
-        Page = "direct";
-        UseFolder(folder);
-        Log($"Folder dropped: {Folder}");
+        if (IsBusy) { Page = "direct"; Error = "ReelPrep is busy; drop it again once it has finished."; return; }
+        List<string> found;
+        try { found = [.. paths.Select(Paths.Normalize).Distinct(StringComparer.OrdinalIgnoreCase).Where(p => Directory.Exists(p) || (IsVideo(p) && File.Exists(p)))]; }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { Error = ex.Message; return; }
+        if (found.Count == 0)
+        {
+            Page = "direct";
+            Error = paths.Count == 1 ? $"Can't open {paths[0]}: it isn't a folder or a video." : "None of these is a folder or a video.";
+            return;
+        }
+        if (found.Count == 1 && Directory.Exists(found[0])) { UseFolder(found[0]); Log($"Folder opened: {Folder}"); return; }
+        UseOnly(found);
+        if (Only.Count > 0 && Error == null) Log($"Opened only {(Only.Count == 1 ? Only[0] : $"{OnlyText} in {Folder}")}");
     }
 
     // ---------- the originals the last run kept ----------

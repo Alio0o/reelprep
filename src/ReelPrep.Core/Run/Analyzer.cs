@@ -26,7 +26,7 @@ public static class Analyzer
         AnalyzeAsync(root, new TaskChain(task, options), tools, progress, planned, ct);
 
     public static async Task<AnalyzeResult> AnalyzeAsync(string root, TaskChain chain, ToolSet tools,
-        Action<AnalyzeProgress>? progress = null, Action<FilePlan>? planned = null, CancellationToken ct = default)
+        Action<AnalyzeProgress>? progress = null, Action<FilePlan>? planned = null, CancellationToken ct = default, IReadOnlyList<string>? only = null)
     {
         root = Paths.Normalize(root);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Can't open {root}.");
@@ -37,7 +37,7 @@ public static class Analyzer
         if (await Task.Run(() => WorkFiles.DeleteLeftovers(root), ct) is > 0 and var w)
             recovered.Add($"Removed {w} unfinished file(s) left in .reelprep\\work by a run that stopped.");
 
-        var scan = await Task.Run(() => Scanner.Scan(root, p => progress?.Invoke(new AnalyzeProgress("Looking for videos", p.Files, 0, p.CurrentFolder, p)), ct), ct);
+        var scan = await Task.Run(() => Scanner.Scan(root, p => progress?.Invoke(new AnalyzeProgress("Looking for videos", p.Files, 0, p.CurrentFolder, p)), ct, only), ct);
         if (scan.Partials.Count > 0)
         {
             int n = SafeReplace.DeletePartials(scan.Partials);

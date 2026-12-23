@@ -210,6 +210,22 @@ internal static class DragCheck
             Render();
             Report(shown && !vm.IsDropTarget && vm.Folder == other && vm.RecentFolders.FirstOrDefault() == other,
                 $"Dropping a folder opens it (drop zone shown: {shown}, folder now {Path.GetFileName(vm.Folder)})");
+
+            // One video dropped on Plex Direct Play: only that one is analyzed, not its folder.
+            var video = Directory.EnumerateFiles(media, "*.mkv").First();
+            var one = new DataTransfer();
+            one.Add(DataTransferItem.CreateFile(Wait(window.StorageProvider.TryGetFileFromPathAsync(new Uri(Path.GetFullPath(video))))!));
+            window.DragDrop(at, Avalonia.Input.Raw.RawDragEventType.DragEnter, one, DragDropEffects.Link | DragDropEffects.Copy, RawInputModifiers.None);
+            window.DragDrop(at, Avalonia.Input.Raw.RawDragEventType.Drop, one, DragDropEffects.Link | DragDropEffects.Copy, RawInputModifiers.None);
+            Render();
+            Wait(vm.AnalyzeCommand.ExecuteAsync(null));
+            Render();
+            window.CaptureRenderedFrame()?.Save(Path.Join(Path.GetDirectoryName(media)!, "drop-one.png"));
+            Report(vm.Results?.AllCount == 1 && vm.FolderLabel == Path.GetFileName(video) && vm.RecentFolders.FirstOrDefault() == other,
+                $"Dropping one video analyzes only that one ({vm.Results?.AllCount} in the list, label {vm.FolderLabel})");
+            vm.UseFolder(media);
+            Wait(vm.AnalyzeCommand.ExecuteAsync(null));
+            Report(vm.Only.Count == 0 && vm.Results?.AllCount > 1, $"Picking its folder afterwards analyzes everything again ({vm.Results?.AllCount})");
         }
         catch (Exception ex)
         {

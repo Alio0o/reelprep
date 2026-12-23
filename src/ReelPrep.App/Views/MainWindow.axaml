@@ -156,6 +156,7 @@
                 <MenuItem Header="Compare" Command="{Binding GoToCommand}" CommandParameter="compare" />
                 <Separator />
                 <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
+                <MenuItem Header="Choose videos…" Command="{Binding ChooseVideosCommand}" />
                 <!-- Filled by the window (FillRecentMenu): one item per folder, then Clear -->
                 <MenuItem x:Name="RecentMenu" Header="Recent folders" />
                 <MenuItem Header="Forget saved analyses and analyze afresh…" Command="{Binding ForgetAnalysesCommand}" />
