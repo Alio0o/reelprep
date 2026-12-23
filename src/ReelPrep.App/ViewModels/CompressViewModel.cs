@@ -52,6 +52,11 @@ public sealed partial class CompressViewModel : ObservableObject
     private EncoderInfo? _encoder;
     private readonly List<string> _kept = [];
     private long _keptBytes;
+    /// <summary>What the running batch still has to do. Plex Direct Play leaves these files alone.</summary>
+    private readonly List<CompressRow> _batch = [];
+
+    /// <summary>The running batch will replace this file. The same folder can be open under another name, so size counts too.</summary>
+    internal bool WillReplace(string path, long size) => _batch.Any(r => MainWindowViewModel.SameFile(r.Path, r.Plan!.Info.Size, path, size));
 
     public CompressViewModel(MainWindowViewModel main)
     {
@@ -333,7 +338,6 @@ public sealed partial class CompressViewModel : ObservableObject
     private async Task WorkAsync(Func<CancellationToken, Task> job)
     {
         if (IsBusy) return;
-        if (_main.IsBusy) { Error = "Plex Direct Play is working; start this once it has finished."; return; }
         Error = null;
         Message = "";
         _cts = new CancellationTokenSource();
@@ -344,6 +348,7 @@ public sealed partial class CompressViewModel : ObservableObject
         finally
         {
             foreach (var r in Rows.Where(r => r.IsWorking)) ShowPlan(r);
+            _batch.Clear();
             IsBusy = false;
             BatchText = "";
             _cts.Dispose();
@@ -448,6 +453,12 @@ public sealed partial class CompressViewModel : ObservableObject
         _keptBytes = 0;
         await WorkAsync(async ct =>
         {
+            int before = rows.Count;
+            rows.RemoveAll(r => _main.WillReplace(r.Path, r.Plan!.Info.Size));
+            int others = before - rows.Count;
+            if (rows.Count == 0) { Error = "Plex Direct Play is working on these files; start this once it has finished."; return; }
+            if (others > 0) Error = $"{Format.Plural(others, "video")} left out: Plex Direct Play is working on {(others == 1 ? "it" : "them")}. Start again once it has finished.";
+            _batch.AddRange(rows);
             // One setting for the whole batch, whatever is clicked meanwhile.
             var o = _o.Clone();
             var folder = Path.GetDirectoryName(rows[0].Path)!;
@@ -458,6 +469,7 @@ public sealed partial class CompressViewModel : ObservableObject
             var batch = new BatchClock(Jobs(rows, o));
             foreach (var r in rows)
             {
+                if (rows.IndexOf(r) is > 0 and var n) _batch.Remove(rows[n - 1]);
                 batch.Next();
                 BatchText = batch.Describe();
                 EncodeSetting setting = Compressor.Untested(o);

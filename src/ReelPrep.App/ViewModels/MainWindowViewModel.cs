@@ -662,12 +662,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     // ---------- run ----------
 
+    /// <summary>What the run still has to do. Compress leaves these files alone.</summary>
+    private readonly List<FileRow> _toReplace = [];
+    internal bool WillReplace(string path, long size) => _toReplace.Any(f => SameFile(f.Plan.Path, f.Plan.Size, path, size));
+
+    /// <summary>The same path, or the same name and size: Z:\ and \\NAS\share can be one folder.</summary>
+    internal static bool SameFile(string a, long sizeA, string b, long sizeB) => Paths.Cmp.Equals(a, b)
+        || (sizeA == sizeB && Paths.Cmp.Equals(Path.GetFileName(a), Path.GetFileName(b)));
+
     [RelayCommand]
     private async Task RunTask()
     {
         if (!CanRun || Results == null) return;
-        if (Compress.IsBusy) { Error = "Compress is working on a file; run this once it has finished."; return; }
         var files = Results.ToRun();
+        int others = files.RemoveAll(f => Compress.WillReplace(f.Plan.Path, f.Plan.Size));
+        if (files.Count == 0) { Error = "These files are in the batch Compress is working on; run this once it has finished."; return; }
         int header = files.Count(f => f.Plan.Action == FileAction.InPlace);
         int rewrite = files.Count(f => f.Plan.Action == FileAction.Rewrite);
         long written = files.Where(f => f.Plan.Action == FileAction.Rewrite).Sum(f => f.Plan.EstimatedSize);
@@ -683,6 +692,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (ConfirmDialog != null)
         {
             var lines = new List<string>();
+            if (others > 0) lines.Add($"• {Format.Plural(others, "file")} left out: Compress is working on {(others == 1 ? "it" : "them")}. Analyze again once it has finished.");
             if (!chain.IsSingle) lines.Add($"• Each file goes through {chain.Name}, in that order. Every step works on the result of the one before, on a copy in .reelprep\\work; the original is replaced once, after the last step's check.");
             if (header > 0) lines.Add($"• {Format.Plural(header, "file")} edited in place: only the header changes, nothing is copied.");
             if (rewrite > 0) lines.Add($"• {Format.Plural(rewrite, "file")} rewritten (about {Format.Size(written)} written). Each new file is checked, then replaces its original straight away.");
@@ -691,9 +701,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 : "• Replaced originals are deleted as soon as the new file is checked and in place.");
             if (FolderIsNetwork && rewrite > 0) lines.Add("• This folder is on the network: every rewritten file travels to this PC and back.");
             if (!await ConfirmDialog($"Change {Format.Plural(files.Count, "file")}?", string.Join("\n", lines), "Run")) return;
+            // Compress may have been started meanwhile.
+            files.RemoveAll(f => Compress.WillReplace(f.Plan.Path, f.Plan.Size));
+            if (files.Count == 0 || IsBusy) return;
         }
 
         Error = null;
+        _toReplace.AddRange(files);
         _cts = new CancellationTokenSource();
         IsRunning = true;
         Results.IsRunningOrRan = true;
@@ -716,6 +730,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 if (_cts.IsCancellationRequested) { row.SetResult(new FileResult(FileOutcome.Stopped, "Not started: the run was stopped.", row.Plan.Path, row.Plan.Size)); stopped++; continue; }
                 FileStarted(row);
                 var result = await runner.RunFileAsync(row.Plan, _cts.Token);
+                _toReplace.Remove(row);
                 row.SetResult(result);
                 Results.RefreshParents(row);
                 FileFinished(row, result);
@@ -735,6 +750,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             runner.Progress -= OnRunProgress;
             runner.StepStarted -= OnStepStarted;
             EndProgress();
+            _toReplace.Clear();
             IsRunning = false;
             _cts.Dispose();
             _cts = null;

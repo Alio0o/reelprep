@@ -31,6 +31,8 @@ and **Compare** for choosing between versions of the same film.
     and joins them without converting again. Same quality; Normal leaves the card free for other work.
   - **Test only the first video**: for a season from one source, the others use the first one's quality setting.
   - Shows how long the whole list still takes and when it ends, from the pace of the videos already done.
+  - Works in the background: the other features can be used meanwhile. Files it still has to do are left out of a
+    Plex Direct Play run, and the other way round.
   - Uses the NVIDIA graphics card (NVENC) when there is one, and recommends the processor (x265) when there isn't.
   - Keeps the audio and subtitles in your languages, one main track each plus commentaries; a film with none of your
     languages keeps its own. The new file is checked and read through before it takes the original's place. Originals are kept until you delete them, or deleted

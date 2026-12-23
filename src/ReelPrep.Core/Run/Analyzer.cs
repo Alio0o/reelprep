@@ -41,7 +41,7 @@ public static class Analyzer
         if (scan.Partials.Count > 0)
         {
             int n = SafeReplace.DeletePartials(scan.Partials);
-            recovered.Add($"Removed {n} unfinished file(s) left by a run that stopped.");
+            if (n > 0) recovered.Add($"Removed {n} unfinished file(s) left by a run that stopped.");
         }
         var result = new AnalyzeResult { Root = root, Scan = scan };
         result.Recovered.AddRange(recovered);

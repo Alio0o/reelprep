@@ -25,6 +25,39 @@ public sealed class SafeReplaceTests : IDisposable
     }
 
     [Fact]
+    public void A_new_file_still_being_made_is_not_a_leftover()
+    {
+        var busy = Make(@"Movies\.A.mkv.reelprep-partial", "half");
+        var left = Make(@"Movies\.B.mkv.reelprep-partial", "half");
+        using (SafeReplace.Claim(busy))
+        {
+            Assert.Equal(1, SafeReplace.DeletePartials([busy, left]));
+            Assert.True(File.Exists(busy));
+            Assert.False(File.Exists(left));
+        }
+        Assert.Equal(1, SafeReplace.DeletePartials([busy]));
+        Assert.False(File.Exists(busy));
+    }
+
+    [Fact]
+    public async Task Recovering_while_files_are_replaced_leaves_them_alone()
+    {
+        var done = false;
+        var recover = Task.Run(() => { var said = new List<string>(); while (!Volatile.Read(ref done)) said.AddRange(SafeReplace.Recover(_root)); return said; });
+        for (int i = 0; i < 60; i++)
+        {
+            var original = Make($@"Movies\{i}.mkv", "old");
+            var temp = SafeReplace.TempPath(original);
+            File.WriteAllText(temp, "new");
+            SafeReplace.Swap(_root, original, temp, original, keepOriginal: i % 2 == 0, new DateTime(2026, 12, 23));
+            Assert.Equal("new", File.ReadAllText(original));
+        }
+        Volatile.Write(ref done, true);
+        Assert.Empty(await recover);
+        Assert.Equal(30, Originals.List(_root).Count);
+    }
+
+    [Fact]
     public void Swap_keeps_the_original_and_its_date()
     {
         var original = Make(@"Movies\A.mkv", "old");

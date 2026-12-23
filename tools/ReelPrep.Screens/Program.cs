@@ -180,6 +180,7 @@ internal static class Program
 
         Save(window, outDir, "20-home");
         if (Environment.GetEnvironmentVariable("REELPREP_COMPRESS_SHOTS") is { Length: > 0 } films) return CompressShots(window, vm, films, outDir);
+        if (Environment.GetEnvironmentVariable("REELPREP_BOTH") is { Length: > 0 } both) return BothMode.Run(window, vm, both, outDir, Save, Wait);
         if (Environment.GetEnvironmentVariable("REELPREP_COMPARE_SHOTS") is { Length: > 0 } versions) return VersionsShots(window, vm, versions, outDir);
         vm.Page = "direct";
 

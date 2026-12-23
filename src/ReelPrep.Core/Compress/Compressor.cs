@@ -165,10 +165,11 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
         var temp = SafeReplace.TempPath(plan.OutputPath);
         long estimate = plan.EstimateSize(s.Kbps ?? PresetGoal.Of(o.Preset).CapKbps * plan.SizeShare);
 
+        using var claim = SafeReplace.Claim(temp);
         bool swapped = false;
         try
         {
-            SafeReplace.Recover(root); // finishes a swap a crash or power cut left half done
+            await Task.Run(() => SafeReplace.Recover(root), ct); // finishes a swap a crash or power cut left half done
             var fi = new FileInfo(path);
             if (!fi.Exists) return Failed("The file isn't there any more.");
             if (fi.Length != plan.Info.Size || fi.LastWriteTimeUtc != plan.Info.ModifiedUtc) return Failed("The file changed after it was added. Remove it from the list and add it again.");
@@ -200,7 +201,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
 
             ct.ThrowIfCancellationRequested();
             progress?.Invoke("Replacing", 100);
-            var kept = SafeReplace.Swap(root, path, temp, plan.OutputPath, o.KeepOriginals, DateTime.Now);
+            var kept = await Task.Run(() => SafeReplace.Swap(root, path, temp, plan.OutputPath, o.KeepOriginals, DateTime.Now), CancellationToken.None);
             swapped = true;
             return new FileResult(FileOutcome.Replaced, $"{Runner.Size(plan.Info.Size)} → {Runner.Size(size)}", plan.OutputPath, size, kept);
         }

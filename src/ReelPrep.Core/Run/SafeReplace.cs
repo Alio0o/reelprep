@@ -14,6 +14,28 @@ public static class SafeReplace
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
+    /// <summary>One swap or recovery at a time: Compress may replace a file while Plex Direct Play analyzes the same folder.</summary>
+    private static readonly Lock Gate = new();
+    private static readonly List<string> Writing = [];
+
+    /// <summary>Marks a new file as being made until disposed, so analyzing its folder doesn't take it for a leftover.</summary>
+    public static IDisposable Claim(string temp)
+    {
+        lock (Writing) Writing.Add(temp);
+        return new Claimed(temp);
+    }
+
+    // By name only: the same folder can be open as Z:\ in one place and as \\NAS\share in the other.
+    private static bool IsClaimed(string partial)
+    {
+        lock (Writing) return Writing.Any(w => Paths.Cmp.Equals(Path.GetFileName(w), Path.GetFileName(partial)));
+    }
+
+    private sealed class Claimed(string temp) : IDisposable
+    {
+        public void Dispose() { lock (Writing) Writing.Remove(temp); }
+    }
+
     public static string JournalPath(string root) => Path.Join(root, Paths.MetaDirName, "journal.jsonl");
 
     /// <summary>The name a new file is written under while it's made and checked: hidden, and with no video extension.</summary>
@@ -23,6 +45,11 @@ public static class SafeReplace
     /// <summary>Replaces <paramref name="original"/> with the verified <paramref name="temp"/>, ending at <paramref name="final"/>
     /// (the same path, or the .mkv beside an .mp4). Returns where the original went (null: deleted).</summary>
     public static string? Swap(string root, string original, string temp, string final, bool keepOriginal, DateTime now, bool preserveTimes = true)
+    {
+        lock (Gate) return SwapNow(root, original, temp, final, keepOriginal, now, preserveTimes);
+    }
+
+    private static string? SwapNow(string root, string original, string temp, string final, bool keepOriginal, DateTime now, bool preserveTimes)
     {
         var info = new FileInfo(original);
         var created = info.CreationTimeUtc;
@@ -79,6 +106,11 @@ public static class SafeReplace
     /// what it did, for the activity list. Never deletes an original: one found aside is put back or kept.
     /// </summary>
     public static List<string> Recover(string root)
+    {
+        lock (Gate) return RecoverNow(root);
+    }
+
+    private static List<string> RecoverNow(string root)
     {
         var done = new List<string>();
         var journal = JournalPath(root);
@@ -144,6 +176,7 @@ public static class SafeReplace
         int n = 0;
         foreach (var p in partials)
         {
+            if (IsClaimed(p)) continue;
             try
             {
                 Paths.ClearReadOnly(p);
