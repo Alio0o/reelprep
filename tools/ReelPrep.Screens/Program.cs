@@ -29,7 +29,7 @@ internal static class Program
         window.Width = window.MinWidth;
         Save(window, outDir, "22-compress-narrow");
         window.Width = 1440;
-        vm.Compress.IsLibrary = true;
+        vm.Compress.IsMedium = true;
         if (vm.Compress.Rows.Count > 2)
         {
             // A season: only the first is tested, a different kind of file still gets its own test.
@@ -69,7 +69,7 @@ internal static class Program
         vm.Compress.IsCustom = true;
         Wait(vm.Compress.SuggestCommand.ExecuteAsync(null));
         Save(window, outDir, "25-compress-custom");
-        vm.Compress.IsLibrary = true;
+        vm.Compress.IsMedium = true;
         var run = vm.Compress.StartCommand.ExecuteAsync(null);
         var started = DateTime.Now;
         while (!run.IsCompleted && !vm.Compress.Rows.Any(r => r.IsWorking && r.Percent > 25 && r.Status.StartsWith("Compressing")) && DateTime.Now - started < TimeSpan.FromSeconds(90)) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }

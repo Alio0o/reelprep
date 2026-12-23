@@ -46,7 +46,7 @@ public partial class App : Application
     }
 
     /// <summary>Closes the window, which ends the app (and asks first during a run). Never calls Shutdown from inside
-    /// a Closing handler: that recursed in HomeSync.</summary>
+    /// a Closing handler: that recursed.</summary>
     private void Quit()
     {
         if (_quitting) return;

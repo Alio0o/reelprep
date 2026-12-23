@@ -33,6 +33,16 @@ public class CompressPlanTests
         Assert.EndsWith("Film (2020).mkv", p.OutputPath);
     }
 
+    /// <summary>An unknown name would reset every saved setting.</summary>
+    [Fact]
+    public void Settings_from_before_the_preset_was_called_Medium_still_load()
+    {
+        var json = new System.Text.Json.JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+        Assert.Equal(CompressPreset.Medium, System.Text.Json.JsonSerializer.Deserialize<CompressOptions>("{\"Preset\":\"Library\"}", json)!.Preset);
+        foreach (var p in Enum.GetValues<CompressPreset>())
+            Assert.Equal(p, System.Text.Json.JsonSerializer.Deserialize<CompressPreset>(System.Text.Json.JsonSerializer.Serialize(p, json), json));
+    }
+
     [Fact]
     public void Keeps_one_main_track_per_chosen_language_and_commentary()
     {
@@ -115,7 +125,7 @@ public class CompressPlanTests
     [InlineData(94, 1500)]
     public void Search_reaches_the_wanted_score(double score, double kbps)
     {
-        var (best, all) = Search(PresetGoal.Of(CompressPreset.Library), score, kbps);
+        var (best, all) = Search(PresetGoal.Of(CompressPreset.Medium), score, kbps);
         Assert.InRange(best.Score, 94.6, 95.8);
         Assert.InRange(all.Count, 1, QualitySearch.MostTrials);
     }
@@ -134,14 +144,14 @@ public class CompressPlanTests
     [Fact]
     public void Each_preset_aims_higher_than_the_one_before()
     {
-        var goals = new[] { CompressPreset.Small, CompressPreset.Library, CompressPreset.High, CompressPreset.Ultra }.Select(PresetGoal.Of).ToList();
+        var goals = new[] { CompressPreset.Small, CompressPreset.Medium, CompressPreset.High, CompressPreset.Ultra }.Select(PresetGoal.Of).ToList();
         Assert.All(goals.Zip(goals.Skip(1)), p => Assert.True(p.Second.Score > p.First.Score && p.Second.CapKbps > p.First.CapKbps && p.Second.StartQuality < p.First.StartQuality));
     }
 
     [Fact]
     public void Grainy_film_stays_under_the_limit()
     {
-        var goal = PresetGoal.Of(CompressPreset.Library);
+        var goal = PresetGoal.Of(CompressPreset.Medium);
         Assert.InRange(Search(goal, 93, 9000).Best.VideoKbps, goal.CapKbps * 0.85, goal.CapKbps * 1.05);
     }
 

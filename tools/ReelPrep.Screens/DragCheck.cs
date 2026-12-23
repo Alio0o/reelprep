@@ -217,12 +217,16 @@ internal static class DragCheck
             one.Add(DataTransferItem.CreateFile(Wait(window.StorageProvider.TryGetFileFromPathAsync(new Uri(Path.GetFullPath(video))))!));
             window.DragDrop(at, Avalonia.Input.Raw.RawDragEventType.DragEnter, one, DragDropEffects.Link | DragDropEffects.Copy, RawInputModifiers.None);
             window.DragDrop(at, Avalonia.Input.Raw.RawDragEventType.Drop, one, DragDropEffects.Link | DragDropEffects.Copy, RawInputModifiers.None);
-            Render();
-            Wait(vm.AnalyzeCommand.ExecuteAsync(null));
+            for (int i = 0; i < 2000 && (vm.IsBusy || vm.Results == null); i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
             Render();
             window.CaptureRenderedFrame()?.Save(Path.Join(Path.GetDirectoryName(media)!, "drop-one.png"));
-            Report(vm.Results?.AllCount == 1 && vm.FolderLabel == Path.GetFileName(video) && vm.RecentFolders.FirstOrDefault() == other,
+            Report(vm.Results is { AllCount: 1, Rows.Count: 1 } && vm.FolderLabel == Path.GetFileName(video) && vm.RecentFolders.FirstOrDefault() == other,
                 $"Dropping one video analyzes only that one ({vm.Results?.AllCount} in the list, label {vm.FolderLabel})");
+            var clear = window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Clear the list" && b.IsEffectivelyVisible);
+            Click(window, clear);
+            Render();
+            window.CaptureRenderedFrame()?.Save(Path.Join(Path.GetDirectoryName(media)!, "cleared.png"));
+            Report(vm.Results == null && !vm.HasFolder && vm.Only.Count == 0 && vm.ShowEmptyState && File.Exists(video), "Clear the list empties the screen and leaves the video");
             vm.UseFolder(media);
             Wait(vm.AnalyzeCommand.ExecuteAsync(null));
             Report(vm.Only.Count == 0 && vm.Results?.AllCount > 1, $"Picking its folder afterwards analyzes everything again ({vm.Results?.AllCount})");

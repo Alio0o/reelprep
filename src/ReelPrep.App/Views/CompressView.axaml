@@ -75,9 +75,9 @@
                         <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="Smallest files. A close look may show a difference." />
                     </StackPanel>
                 </RadioButton>
-                <RadioButton Grid.Column="1" Classes="preset" GroupName="preset" IsChecked="{Binding IsLibrary}">
+                <RadioButton Grid.Column="1" Classes="preset" GroupName="preset" IsChecked="{Binding IsMedium}">
                     <StackPanel Spacing="3">
-                        <TextBlock Text="Like my library" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Text="Medium" FontWeight="SemiBold" FontSize="14" />
                         <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap" Text="Usually 2–3 GB a film. Hard to tell from the original." />
                     </StackPanel>
                 </RadioButton>

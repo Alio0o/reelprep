@@ -157,6 +157,7 @@
                 <Separator />
                 <MenuItem Header="Choose folder…" Command="{Binding ChooseFolderCommand}" InputGesture="Ctrl+O" />
                 <MenuItem Header="Choose videos…" Command="{Binding ChooseVideosCommand}" />
+                <MenuItem Header="Clear the list" Command="{Binding ClearListCommand}" IsEnabled="{Binding CanClear}" />
                 <!-- Filled by the window (FillRecentMenu): one item per folder, then Clear -->
                 <MenuItem x:Name="RecentMenu" Header="Recent folders" />
                 <MenuItem Header="Forget saved analyses and analyze afresh…" Command="{Binding ForgetAnalysesCommand}" />
@@ -534,7 +535,7 @@
                 <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14" IsVisible="{Binding ShowEmptyState}">
                     <TextBlock Classes="h" Text="Get a folder ready for Plex Direct Play" HorizontalAlignment="Center" />
                     <StackPanel Spacing="8">
-                        <TextBlock Classes="secondary" FontSize="15" Text="1.  Choose a folder: a drive, a USB disk or a NAS share" />
+                        <TextBlock Classes="secondary" FontSize="15" Text="1.  Choose a folder, or drop a folder or videos here" />
                         <TextBlock Classes="secondary" FontSize="15" Text="2.  Press Analyze (F5). Nothing is changed yet" />
                         <TextBlock Classes="secondary" FontSize="15" Text="3.  Review what changes per file and track, then press Run (F7)" />
                     </StackPanel>
@@ -562,7 +563,9 @@
                             <ToggleButton Classes="chip" IsChecked="{Binding IsAll}" Content="{Binding AllCount, StringFormat='Everything {0:N0}'}" />
                             <Border Width="1" Height="18" Background="{DynamicResource RpBorder}" Margin="8,0" />
                             <Button Classes="link" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="0,0,10,0" />
-                            <Button Classes="link" Content="Collapse all" Command="{Binding CollapseAllCommand}" />
+                            <Button Classes="link" Content="Collapse all" Command="{Binding CollapseAllCommand}" Margin="0,0,10,0" />
+                            <Button Classes="link" Content="Clear the list" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ClearListCommand}"
+                                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CanClear}" ToolTip.Tip="Empty this screen. Your files aren't touched" />
                         </StackPanel>
 
                         <!-- Column headers: drag an edge to resize a column; double-click "Name" for the default widths -->

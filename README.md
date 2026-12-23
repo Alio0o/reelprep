@@ -9,8 +9,8 @@ and only then put in its place. When a file only needs new labels, it isn't copi
 
 ![ReelPrep after Analyze: every file and track with what will happen to it](docs/images/1-cleaner-analyzed.png)
 
-> **Status: early (0.1).** Tested with automated tests that run the real tools on generated test videos. Try it on a
-> copy of a few files first.
+> Tested with automated tests that run the real tools on generated test videos. Even so, try it on a copy of a few
+> files first.
 
 ## What it does
 
@@ -25,7 +25,7 @@ and **Compare** for choosing between versions of the same film.
   - **Tests quality first** (optional): short samples from all over the film are encoded and compared with the original
     picture by picture (VMAF, a measure of how people see quality, from 0 to 100). It searches for the smallest setting
     that keeps the quality, and shows the score, how much is lost, and the size to expect before anything is converted.
-  - Presets **Small**, **Like my library**, **High** and **Ultra** aim for a score; **Custom** takes a bitrate, and can suggest one.
+  - Presets **Small**, **Medium**, **High** and **Ultra** aim for a score; **Custom** takes a bitrate, and can suggest one.
   - **Compare 30 sec** makes a clip and shows original and compressed on either side of a line you move.
   - **Speed**: Normal, Fast or Fastest converts a film in one, two or three parts at the same time on the graphics card
     and joins them without converting again. Same quality; Normal leaves the card free for other work.
@@ -50,6 +50,8 @@ and **Compare** for choosing between versions of the same film.
     Different cuts, colours or HDR are pointed out, because they make a score less fair.
   - **Side by side** shows the moments where they differ most, with a line you move.
   - Only reads the files. Deleting one is a separate button that asks first.
+
+  ![Compare: versions of one film, ranked](docs/images/10-compare.png)
 
 - **Plex Direct Play** (any video file)
   - The goal: every file plays in Plex without the server transcoding it (handy when Plex runs on a NAS).
@@ -147,7 +149,7 @@ uninstall it. No admin rights needed. `ReelPrep.exe --install` and `--uninstall`
 
 ## Using it
 
-1. **Choose a folder**: a drive, a USB disk, or a NAS share (found on the network, or type `\\server\share`). Or drag a folder from Explorer onto the window. To work on only some videos, drag just those (or use File → **Choose videos…**). Folders you used before are under **File → Recent folders**, where you can also clear the list.
+1. **Choose a folder**: a drive, a USB disk, or a NAS share (found on the network, or type `\\server\share`). Or drag a folder from Explorer onto the window. To work on only some videos, drag just those (or use File → **Choose videos…**): they are analyzed straight away. **Clear the list** empties the screen; your files aren't touched. Folders you used before are under **File → Recent folders**, where you can also clear the list.
 2. Tick what should happen to each file and press **Analyze** (F5). The summary says how many files need a rewrite, how many only a header
    edit, how many have audio to convert, and how much will be written.
    ReelPrep saves what it found on this PC (`%LOCALAPPDATA%\ReelPrep\cache`, never on the NAS), so analyzing again only reads

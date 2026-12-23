@@ -164,7 +164,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool CanRun => Results != null && !IsBusy && Results.ToRun().Count > 0;
     public bool HasReport => ReportDir != null;
 
-    partial void OnFolderChanged(string value) => Notify(nameof(HasFolder), nameof(FolderIsNetwork), nameof(FolderLabel), nameof(FolderSubtitle), nameof(CanAnalyze), nameof(ReadThroughHint));
+    partial void OnFolderChanged(string value) => Notify(nameof(HasFolder), nameof(FolderIsNetwork), nameof(FolderLabel), nameof(FolderSubtitle), nameof(CanAnalyze), nameof(CanClear), nameof(ReadThroughHint));
     partial void OnIsAnalyzingChanged(bool value) => NotifyState();
     partial void OnIsRunningChanged(bool value) => NotifyState();
     partial void OnReportDirChanged(string? value) => OnPropertyChanged(nameof(HasReport));
@@ -223,7 +223,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Log($"Planned {Format.Plural(again.Plans.Count, "video")} again for the {chain.ProseName}, from what was read before (no files read). {SummaryText}");
     }
 
-    private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanRun), nameof(HasRunKept), nameof(RunKeptText), nameof(AnyBusy), nameof(DirectLastText));
+    private void NotifyState() => Notify(nameof(IsBusy), nameof(HasResults), nameof(ShowEmptyState), nameof(CanAnalyze), nameof(CanClear), nameof(CanRun), nameof(HasRunKept), nameof(RunKeptText), nameof(AnyBusy), nameof(DirectLastText));
 
     private void Notify(params string[] names)
     {
@@ -612,6 +612,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Folder = folder;
         Only = paths;
         Error = null;
+        // Straight into the list: nothing is changed, and reading a few files is quick.
+        _ = AnalyzeAsync(auto: false);
+    }
+
+    public bool CanClear => HasFolder && !IsBusy;
+
+    /// <summary>Empties the screen: the list and the picked folder or videos. No file is touched, and what was read stays saved.</summary>
+    [RelayCommand]
+    private void ClearList()
+    {
+        if (!CanClear) return;
+        Results = null;
+        Only = [];
+        Folder = "";
+        Error = null;
+        ReportDir = null;
+        LastRunText = null;
+        Settings.LastFolder = null;
+        Settings.Save();
+        Log("Cleared the list. No file was changed.");
     }
 
     [RelayCommand]
@@ -668,9 +688,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             var result = await Analyzer.AnalyzeAsync(Folder, chain, Tools, OnAnalyzeProgress, OnPlanned, _cts.Token, only);
             foreach (var line in result.Recovered) Log(line);
-            foreach (var old in result.Scan.OldScriptFolders) Log($"Skipped a folder left by the old scripts: {old}");
+            foreach (var old in result.Scan.OldScriptFolders) Log($"Skipped a folder another tool left: {old}");
             foreach (var err in result.Scan.Errors.Take(20)) Log("Couldn't read " + err);
             Results = new ResultsViewModel(result, chain);
+            // Picked one by one: show each of them, also the ones that are fine already.
+            if (only.Count > 0) Results.Filter = ResultFilter.All;
             if (only.Count > 0) _onlyAnalyzed = true;
             else
             {
@@ -911,7 +933,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (!HasRunKept) return;
         if (ConfirmDialog != null && !await ConfirmDialog($"Delete {Format.Plural(_runKept.Count, "original")} for good?",
-                $"The originals this run replaced ({Format.Size(_runKeptBytes)}) are deleted from .reelprep\\originals in {Folder}.\n\n"
+                $"The originals this run replaced ({Format.Size(_runKeptBytes)}) are deleted from .reelprep\\originals next to your videos.\n\n"
                 + "They are deleted permanently, not moved to the Recycle Bin: Windows has no Recycle Bin for network shares, and on a local disk it would keep using the space. "
                 + "Do this once you've checked the new files (in Plex, say). It can't be undone.", "Delete for good"))
             return;

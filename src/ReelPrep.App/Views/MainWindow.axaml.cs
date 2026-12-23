@@ -79,7 +79,7 @@ public partial class MainWindow : Window
         RecentMenu.IsEnabled = vm.HasRecentFolders;
     }
 
-    /// <summary>Closing during a run asks first. Never shuts the app down from in here (that recursed in HomeSync).</summary>
+    /// <summary>Closing during a run asks first. Never shuts the app down from in here (that recursed).</summary>
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         SaveLayout();

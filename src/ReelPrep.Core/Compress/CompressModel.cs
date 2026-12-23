@@ -3,13 +3,19 @@ using ReelPrep.Core.Tasks;
 
 namespace ReelPrep.Core.Compress;
 
-public enum CompressPreset { Small, Library, High, Ultra, Custom }
+public enum CompressPreset
+{
+    Small,
+    /// <summary>Saved as "Library", its name before 1.0, so older settings still load.</summary>
+    [System.Text.Json.Serialization.JsonStringEnumMemberName("Library")] Medium,
+    High, Ultra, Custom,
+}
 
 public enum EncoderChoice { Auto, GraphicsCard, Processor }
 
 public sealed class CompressOptions
 {
-    public CompressPreset Preset { get; set; } = CompressPreset.Library;
+    public CompressPreset Preset { get; set; } = CompressPreset.Medium;
     /// <summary>Video bitrate for the Custom preset.</summary>
     public int CustomKbps { get; set; } = 2500;
     public EncoderChoice Encoder { get; set; } = EncoderChoice.Auto;

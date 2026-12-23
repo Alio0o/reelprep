@@ -99,7 +99,7 @@ public sealed partial class CompressViewModel : ObservableObject
     // ---------- settings ----------
 
     public bool IsSmall { get => _o.Preset == CompressPreset.Small; set => Pick(value, CompressPreset.Small); }
-    public bool IsLibrary { get => _o.Preset == CompressPreset.Library; set => Pick(value, CompressPreset.Library); }
+    public bool IsMedium { get => _o.Preset == CompressPreset.Medium; set => Pick(value, CompressPreset.Medium); }
     public bool IsHigh { get => _o.Preset == CompressPreset.High; set => Pick(value, CompressPreset.High); }
     public bool IsUltra { get => _o.Preset == CompressPreset.Ultra; set => Pick(value, CompressPreset.Ultra); }
     public bool IsCustom { get => _o.Preset == CompressPreset.Custom; set => Pick(value, CompressPreset.Custom); }
@@ -108,7 +108,7 @@ public sealed partial class CompressViewModel : ObservableObject
     {
         if (!on || _o.Preset == p) return;
         _o.Preset = p;
-        foreach (var n in new[] { nameof(IsSmall), nameof(IsLibrary), nameof(IsHigh), nameof(IsUltra), nameof(IsCustom) }) OnPropertyChanged(n);
+        foreach (var n in new[] { nameof(IsSmall), nameof(IsMedium), nameof(IsHigh), nameof(IsUltra), nameof(IsCustom) }) OnPropertyChanged(n);
         SettingsChanged();
     }
 
@@ -411,7 +411,7 @@ public sealed partial class CompressViewModel : ObservableObject
         var c = await ReadyAsync(ct: ct);
         Begin(r, "Working out a bitrate");
         var o = _o.Clone();
-        o.Preset = CompressPreset.Library;
+        o.Preset = CompressPreset.Medium;
         var (best, _) = await c.TestAsync(r.Plan!, o, Progress(r), ct);
         ShowPlan(r);
         CustomKbps = (int)Math.Round(best.VideoKbps / 50) * 50;
