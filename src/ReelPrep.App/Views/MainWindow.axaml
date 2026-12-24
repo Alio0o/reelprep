@@ -179,7 +179,7 @@
                 <Separator />
                 <MenuItem Header="{Binding InstallMenuText}" Command="{Binding InstallCommand}" />
                 <Separator />
-                <MenuItem Header="Options…" Command="{Binding ProgramOptionsCommand}" InputGesture="Alt+P" />
+                <MenuItem Header="Settings…" Command="{Binding ProgramOptionsCommand}" InputGesture="Alt+P" />
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="Project page and source code" Click="OnProjectPage" />
@@ -198,13 +198,7 @@
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,1" Padding="12,8" Background="{DynamicResource RpBrandBar}">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Button Classes="tool" Command="{Binding GoToCommand}" CommandParameter="home" ToolTip.Tip="Back to the start screen">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Path Classes="icon" Data="{StaticResource IconArrowLeft}" />
-                            <TextBlock Text="Home" />
-                        </StackPanel>
-                    </Button>
-                    <TextBlock Text="Plex Direct Play" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource RpAccent}" VerticalAlignment="Center" Margin="6,0,12,0" />
+                    <v:FeatureTitle Title="Plex Direct Play" Icon="{StaticResource IconPlexCheck}" Home="{Binding GoToCommand}" />
                     <Button Classes="tool" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding CanAnalyze}"
                             ToolTip.Tip="Read every video in the folder and show what would change. Changes nothing. (F5)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -244,10 +238,10 @@
                     </Grid>
                 </Border>
 
-                <Button Grid.Column="2" Classes="tool" Command="{Binding ProgramOptionsCommand}" ToolTip.Tip="Options (Alt+P)" VerticalAlignment="Center">
+                <Button Grid.Column="2" Classes="tool" Command="{Binding ProgramOptionsCommand}" ToolTip.Tip="Settings (Alt+P)" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Path Classes="icon" Data="{StaticResource IconSliders}" />
-                        <TextBlock Text="Options" />
+                        <TextBlock Text="Settings" />
                     </StackPanel>
                 </Button>
             </Grid>

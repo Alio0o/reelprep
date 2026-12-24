@@ -182,7 +182,16 @@ internal static class Program
         if (Environment.GetEnvironmentVariable("REELPREP_COMPRESS_SHOTS") is { Length: > 0 } films) return CompressShots(window, vm, films, outDir);
         if (Environment.GetEnvironmentVariable("REELPREP_BOTH") is { Length: > 0 } both) return BothMode.Run(window, vm, both, outDir, Save, Wait);
         if (Environment.GetEnvironmentVariable("REELPREP_COMPARE_SHOTS") is { Length: > 0 } versions) return VersionsShots(window, vm, versions, outDir);
-        vm.Page = "direct";
+        foreach (var page in new[] { "compress", "compare", "direct" })
+        {
+            vm.Page = page;
+            Save(window, outDir, "21-header-" + page);
+        }
+        var settings = new OptionsWindow(vm);
+        settings.Show();
+        Save(settings, outDir, "15-settings");
+        settings.Close();
+        if (Environment.GetEnvironmentVariable("REELPREP_HEADERS") == "1") return 0;
 
         // 0. Empty state.
         Choose(vm, audio: false, cleaner: true);

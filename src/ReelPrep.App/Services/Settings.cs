@@ -20,6 +20,8 @@ public sealed class AppSettings
     public PlexCheckOptions PlexCheck { get; set; } = new();
     public RunSettings Run { get; set; } = new();
     public ReelPrep.Core.Compress.CompressOptions Compress { get; set; } = new();
+    /// <summary>On a network share, keep ReelPrep's working folder at the top of the share instead of in the library folder.</summary>
+    public bool WorkAtShare { get; set; }
     /// <summary>Kept originals older than this are deleted when the app starts (at most 14 days).</summary>
     public int KeepDays { get; set; } = 14;
     /// <summary>Folders where originals have been kept, so they can be listed and purged.</summary>

@@ -9,10 +9,10 @@ public static class Paths
     /// <summary>The hidden folder ReelPrep keeps inside a scanned folder (kept originals, the swap journal).</summary>
     public const string MetaDirName = ".reelprep";
 
-    /// <summary>Suffix of a file being written. No video extension, so Plex never picks it up.</summary>
+    /// <summary>Suffix of a file being written (up to 1.0 beside the video). No video extension, so Plex never picks it up.</summary>
     public const string PartialSuffix = ".reelprep-partial";
 
-    /// <summary>Suffix of an original moved aside for a moment while its replacement is renamed into place.</summary>
+    /// <summary>Suffix of an original moved aside for a moment, up to 1.0 beside the video.</summary>
     public const string OldSuffix = ".reelprep-old";
 
     /// <summary>Per-user app data (settings, reports, layout): %LOCALAPPDATA%\ReelPrep, or REELPREP_DATA when set.</summary>
@@ -41,7 +41,8 @@ public static class Paths
         return rel.StartsWith("..", StringComparison.Ordinal) ? full : rel;
     }
 
-    /// <summary>The hidden meta folder in a scanned folder, created on demand, with a .plexignore so Plex skips it.</summary>
+    /// <summary>The hidden meta folder, created on demand. Inside a library folder it gets a .plexignore so Plex skips it;
+    /// at the top of a share (see <see cref="Workspace"/>) it's outside the libraries and needs none.</summary>
     public static string EnsureMetaDir(string root)
     {
         var dir = Path.Join(root, MetaDirName);
@@ -51,6 +52,7 @@ public static class Paths
             if (!info.Attributes.HasFlag(FileAttributes.Hidden)) info.Attributes |= FileAttributes.Hidden;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* some NAS shares refuse attributes */ }
+        if (Workspace.AtShare && Cmp.Equals(Workspace.ShareRoot(root), root)) return dir;
         var ignore = Path.Join(dir, ".plexignore");
         const string IgnoreText = "# Files ReelPrep keeps for a while: not part of the library.\n*\n*/*\n*/*/*\n";
         try

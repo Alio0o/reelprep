@@ -127,7 +127,7 @@ public sealed class ChainTests(MediaFixture media)
         Assert.Equal(before, File.ReadAllBytes(plan.Path));
         Assert.Equal(modified, File.GetLastWriteTimeUtc(plan.Path));
         Assert.Empty(Originals.List(root));
-        Assert.Empty(Directory.EnumerateFiles(WorkFiles.Dir(root), "*", SearchOption.AllDirectories));
+        Assert.False(Directory.Exists(WorkFiles.Dir(root)));
     }
 
     [Fact]
@@ -135,7 +135,8 @@ public sealed class ChainTests(MediaFixture media)
     {
         if (NoTools()) return;
         var root = media.Copy();
-        var left = WorkFiles.For(WorkFiles.NewRun(root), 0, "Half (2020).mkv");
+        var left = Path.Join(WorkFiles.Dir(root), Environment.MachineName + "-0a1b2c3d-1", "Half (2020).mkv");
+        Directory.CreateDirectory(Path.GetDirectoryName(left)!);
         File.WriteAllText(left, "unfinished");
         var r = await Analyzer.AnalyzeAsync(root, Chain(_audio, _cleaner), media.Tools);
         Assert.False(File.Exists(left));

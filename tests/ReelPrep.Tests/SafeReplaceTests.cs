@@ -24,19 +24,57 @@ public sealed class SafeReplaceTests : IDisposable
         return p;
     }
 
+    private static string Beside(string final) => Path.Join(Path.GetDirectoryName(final), "." + Path.GetFileName(final) + Paths.PartialSuffix);
+
     [Fact]
     public void A_new_file_still_being_made_is_not_a_leftover()
     {
-        var busy = Make(@"Movies\.A.mkv.reelprep-partial", "half");
-        var left = Make(@"Movies\.B.mkv.reelprep-partial", "half");
-        using (SafeReplace.Claim(busy))
-        {
-            Assert.Equal(1, SafeReplace.DeletePartials([busy, left]));
-            Assert.True(File.Exists(busy));
-            Assert.False(File.Exists(left));
-        }
-        Assert.Equal(1, SafeReplace.DeletePartials([busy]));
+        var run = WorkFiles.NewRun(_root);
+        var busy = WorkFiles.Partial(run, "A.mkv");
+        File.WriteAllText(busy, "half");
+        var left = Make($@".reelprep\working\{Environment.MachineName}-12345678-1\B.mkv", "half");
+        var old = Make(@".reelprep\work\12345678-1\C.mkv", "half"); // made by 1.0
+        var otherPc = Make(@".reelprep\working\OTHER-12345678-1\D.mkv", "half");
+        Assert.Equal(2, WorkFiles.DeleteLeftovers(_root));
+        Assert.True(File.Exists(busy));
+        Assert.True(File.Exists(otherPc)); // it may still be working
+        Assert.False(File.Exists(left) || File.Exists(old));
+        File.SetLastWriteTimeUtc(otherPc, DateTime.UtcNow.AddDays(-3));
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(otherPc)!, DateTime.UtcNow.AddDays(-3));
+        WorkFiles.DeleteRun(run);
         Assert.False(File.Exists(busy));
+        Assert.Equal(1, WorkFiles.DeleteLeftovers(_root));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Dates_are_kept_or_new_as_chosen(bool keep)
+    {
+        var original = Make(@"Movies\A.mkv", "old");
+        var when = new DateTime(2020, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetCreationTimeUtc(original, when);
+        File.SetLastWriteTimeUtc(original, when);
+        var temp = Make(@".reelprep\working\x-1\A.mkv", "new");
+        var before = DateTime.UtcNow.AddSeconds(-3);
+        SafeReplace.Swap(_root, original, temp, original, keepOriginal: false, DateTime.Now, preserveTimes: keep);
+        foreach (var t in new[] { File.GetCreationTimeUtc(original), File.GetLastWriteTimeUtc(original) })
+            if (keep) Assert.Equal(when, t); else Assert.True(t > before, t.ToString("o"));
+    }
+
+    /// <summary>The connection to the NAS drops between the two renames and is still gone at the first try to put it right.</summary>
+    [Fact]
+    public void An_original_moved_aside_is_not_forgotten_when_the_folder_cannot_be_reached()
+    {
+        var original = Path.Join(_root, @"Shows\S.mkv");
+        var aside = Make(@".reelprep\replacing\1 S.mkv", "old");
+        Journal("aside", original, Path.Join(_root, "gone.mkv"), original, aside, keep: false);
+        Assert.Contains(SafeReplace.Recover(_root), n => n.Contains("Couldn't finish")); // no Shows folder to be seen
+        Assert.True(File.Exists(aside));
+        Directory.CreateDirectory(Path.Join(_root, "Shows"));
+        SafeReplace.Recover(_root);
+        Assert.Equal("old", File.ReadAllText(original));
+        Assert.False(File.Exists(SafeReplace.JournalPath(_root)));
     }
 
     [Fact]
@@ -47,7 +85,7 @@ public sealed class SafeReplaceTests : IDisposable
         for (int i = 0; i < 60; i++)
         {
             var original = Make($@"Movies\{i}.mkv", "old");
-            var temp = SafeReplace.TempPath(original);
+            var temp = Beside(original);
             File.WriteAllText(temp, "new");
             SafeReplace.Swap(_root, original, temp, original, keepOriginal: i % 2 == 0, new DateTime(2026, 12, 23));
             Assert.Equal("new", File.ReadAllText(original));
@@ -64,7 +102,7 @@ public sealed class SafeReplaceTests : IDisposable
         var when = new DateTime(2020, 5, 1, 12, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(original, when);
         File.SetAttributes(original, FileAttributes.ReadOnly);
-        var temp = SafeReplace.TempPath(original);
+        var temp = Beside(original);
         File.WriteAllText(temp, "new");
 
         var kept = SafeReplace.Swap(_root, original, temp, original, keepOriginal: true, new DateTime(2026, 12, 12));
@@ -84,7 +122,7 @@ public sealed class SafeReplaceTests : IDisposable
     public void Swapped_and_restored_files_are_not_left_hidden()
     {
         var original = Make(@"Shows\E01.mkv", "old");
-        var temp = SafeReplace.TempPath(original);
+        var temp = Beside(original);
         File.WriteAllText(temp, "new");
         File.SetAttributes(temp, FileAttributes.Hidden); // what the NAS does
         var now = new DateTime(2026, 12, 12);
@@ -110,7 +148,7 @@ public sealed class SafeReplaceTests : IDisposable
     {
         var original = Make(@"Movies\B.mp4", "old");
         var final = Path.ChangeExtension(original, ".mkv");
-        var temp = SafeReplace.TempPath(final);
+        var temp = Beside(final);
         File.WriteAllText(temp, "new");
         Assert.Null(SafeReplace.Swap(_root, original, temp, final, keepOriginal: false, DateTime.Now));
         Assert.False(File.Exists(original));
@@ -129,7 +167,7 @@ public sealed class SafeReplaceTests : IDisposable
     public void Crash_after_the_original_moved_finishes_the_swap()
     {
         var original = Path.Join(_root, @"Movies\C.mkv");
-        var temp = SafeReplace.TempPath(original);
+        var temp = Beside(original);
         var aside = Make(@".reelprep\originals\2026-12-12\Movies\C.mkv", "old");
         File.WriteAllText(temp, "new");
         Journal("aside", original, temp, original, aside, keep: true);
@@ -146,7 +184,7 @@ public sealed class SafeReplaceTests : IDisposable
     {
         var original = Path.Join(_root, @"Movies\D.mkv");
         var aside = Make(@"Movies\.D.mkv" + Paths.OldSuffix, "old");
-        Journal("aside", original, SafeReplace.TempPath(original), original, aside, keep: false);
+        Journal("aside", original, Beside(original), original, aside, keep: false);
         SafeReplace.Recover(_root);
         Assert.Equal("old", File.ReadAllText(original));
         Assert.False(File.Exists(aside));
@@ -157,7 +195,7 @@ public sealed class SafeReplaceTests : IDisposable
     {
         var original = Make(@"Movies\E.mkv", "new");
         var aside = Make(@"Movies\.E.mkv" + Paths.OldSuffix, "old");
-        Journal("aside", original, SafeReplace.TempPath(original), original, aside, keep: false);
+        Journal("aside", original, Beside(original), original, aside, keep: false);
         SafeReplace.Recover(_root);
         Assert.Equal("new", File.ReadAllText(original));
         Assert.False(File.Exists(aside));

@@ -33,9 +33,7 @@ public static class Analyzer
         foreach (var t in chain.AnalyzeTools)
             if (!tools.Has(t)) throw new ToolMissingException(t);
 
-        var recovered = await Task.Run(() => SafeReplace.Recover(root), ct);
-        if (await Task.Run(() => WorkFiles.DeleteLeftovers(root), ct) is > 0 and var w)
-            recovered.Add($"Removed {w} unfinished file(s) left in .reelprep\\work by a run that stopped.");
+        var recovered = await Task.Run(() => Workspace.CleanUp(root), ct);
 
         var scan = await Task.Run(() => Scanner.Scan(root, p => progress?.Invoke(new AnalyzeProgress("Looking for videos", p.Files, 0, p.CurrentFolder, p)), ct, only), ct);
         if (scan.Partials.Count > 0)
@@ -107,66 +105,6 @@ public static class Analyzer
             else result.Plans.Add(to.Plan(p.Path, p.Size, sources, null));
         }
         return result;
-    }
-}
-
-/// <summary>
-/// A chain's in-between files: &lt;root&gt;\.reelprep\work\&lt;id&gt;-&lt;step&gt;\&lt;name&gt;. They keep the video's own name (a task may
-/// read it, e.g. the title) and live on the same drive, so the finished file moves into place with a rename.
-/// </summary>
-public static class WorkFiles
-{
-    public const string DirName = "work";
-
-    public static string Dir(string root) => Path.Join(root, Paths.MetaDirName, DirName);
-
-    public static string NewRun(string root)
-    {
-        Paths.EnsureMetaDir(root);
-        return Path.Join(Dir(root), Guid.NewGuid().ToString("N")[..8]);
-    }
-
-    public static string For(string run, int step, string name)
-    {
-        var dir = $"{run}-{step + 1}";
-        Directory.CreateDirectory(dir);
-        return Path.Join(dir, name);
-    }
-
-    public static void DeleteRun(string run)
-    {
-        var parent = Path.GetDirectoryName(run)!;
-        if (!Directory.Exists(parent)) return;
-        foreach (var d in Directory.EnumerateDirectories(parent, Path.GetFileName(run) + "-*"))
-            try { DeleteTree(d); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-    }
-
-    /// <summary>Anything left by a run that was cut short (the original was never touched). Returns how many files.</summary>
-    public static int DeleteLeftovers(string root)
-    {
-        var dir = Dir(root);
-        if (!Directory.Exists(dir)) return 0;
-        int n = 0;
-        foreach (var d in Directory.EnumerateDirectories(dir))
-        {
-            try
-            {
-                n += Directory.EnumerateFiles(d, "*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = true }).Count();
-                DeleteTree(d);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-        return n;
-    }
-
-    private static void DeleteTree(string d)
-    {
-        foreach (var f in Directory.EnumerateFiles(d, "*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = true }))
-        {
-            Paths.ClearReadOnly(f);
-            File.Delete(f);
-        }
-        Directory.Delete(d, recursive: true);
     }
 }
 

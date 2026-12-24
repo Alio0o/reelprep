@@ -371,8 +371,8 @@ public sealed partial class FileRow : ResultRow
     public override string DetailWhy => ResultsViewModel.ActionName(Plan.Action) + ": " + Plan.Why
         + (Plan.Action == FileAction.InPlace ? (Plan.IsChain ? ". Every step only edits the file's header — nothing is copied." : ". Only the file's header is rewritten — a few kilobytes, nothing is copied.") : "")
         + (Plan.Action == FileAction.Rewrite ? (Plan.IsChain
-            ? ". The steps work one after the other on a copy in .reelprep\\work; the original is replaced once, after the last step's result is checked."
-            : ". A new file is written next to it, checked, then swapped in.") : "");
+            ? ". The steps work one after the other on a copy in ReelPrep's working folder; the original is replaced once, after the last step's result is checked."
+            : ". A new file is made in ReelPrep's working folder, checked, then swapped in.") : "");
     public override IReadOnlyList<string> DetailChanges =>
         [.. Plan.PlexIssues.Select(i => "Won't direct play: " + i), .. Plan.Changes(), .. Plan.Notes.Select(n => "Note: " + n)];
     public override string DetailResult => Result == null ? "" : Result.Message + (Result.KeptAt != null ? $" The original is kept at {Result.KeptAt}." : "");
