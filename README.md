@@ -4,8 +4,8 @@
 Plex has to transcode. On your PC, a USB disk or a NAS share. No cloud, no account.**
 
 ReelPrep reads every video in a folder, shows you exactly what it would change in each file and each track, and only
-then does it. It's careful with your files: a new file is written next to the original, checked against the plan,
-and only then put in its place. When a file only needs new labels, it isn't copied at all.
+then does it. It's careful with your files: a new file is written in a working folder of its own, checked against the plan,
+and only then put in the original's place. When a file only needs new labels, it isn't copied at all.
 
 ![ReelPrep after Analyze: every file and track with what will happen to it](docs/images/1-cleaner-analyzed.png)
 
@@ -15,7 +15,7 @@ and only then put in its place. When a file only needs new labels, it isn't copi
 ## What it does
 
 The start screen has a box per feature: **Plex Direct Play** for library folders, **Compress** for big new files,
-and **Compare** for choosing between versions of the same film.
+**Compare** for choosing between versions of the same film, and **Library Check** for finding what's worth compressing.
 
 ![The start screen](docs/images/8-home.png)
 
@@ -52,6 +52,19 @@ and **Compare** for choosing between versions of the same film.
   - Only reads the files. Deleting one is a separate button that asks first.
 
   ![Compare: versions of one film, ranked](docs/images/10-compare.png)
+
+- **Library Check** (a folder of films or series)
+  - Says which videos are bigger than they need to be: **High**, **Medium** or **Low** priority, or **Leave alone**. It goes by
+    the video bitrate for the length, picture size and format, and by what a film or a whole season would save. Files
+    that are already small stay on Leave alone, because compressing them again would only cost quality.
+  - Shows series, seasons and episodes as they are in your folders, with totals. Order by priority, name, size, saving or bitrate.
+  - The first look is an estimate. **Test the selected** measures it: every film, and 3 episodes per season (all of
+    them when those 3 differ a lot).
+  - **Add to Compress** and **Send to Direct Play**, on a video, a season or a whole series. They wait there, also after
+    a restart, and nothing starts by itself.
+  - Only reads the files. The report is kept on your PC, and checking again reads only new or changed videos.
+
+  ![Library Check: what's worth compressing](docs/images/11-library-check.png)
 
 - **Plex Direct Play** (any video file)
   - The goal: every file plays in Plex without the server transcoding it (handy when Plex runs on a NAS).

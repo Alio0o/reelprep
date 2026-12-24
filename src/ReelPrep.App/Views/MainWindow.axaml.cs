@@ -46,7 +46,7 @@ public partial class MainWindow : Window
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        bool ok = Vm is { } vm && !(vm.IsDirect && vm.IsBusy) && !(vm.IsCompress && vm.Compress.IsBusy) && !(vm.IsCompare && vm.Versions.IsBusy) && e.DataTransfer.Contains(DataFormat.File);
+        bool ok = Vm is { } vm && !(vm.IsDirect && vm.IsBusy) && !(vm.IsCompress && vm.Compress.IsBusy) && !(vm.IsCompare && vm.Versions.IsBusy) && !(vm.IsLibrary && vm.Library.IsBusy) && e.DataTransfer.Contains(DataFormat.File);
         e.DragEffects = ok ? DragDropEffects.Link : DragDropEffects.None;
         if (Vm != null) Vm.IsDropTarget = ok;
         e.Handled = true;

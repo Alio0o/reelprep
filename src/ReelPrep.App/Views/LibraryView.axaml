@@ -1,0 +1,166 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ReelPrep.App.ViewModels"
+             xmlns:v="using:ReelPrep.App.Views"
+             x:Class="ReelPrep.App.Views.LibraryView"
+             x:DataType="vm:LibraryViewModel">
+    <UserControl.Styles>
+        <Style Selector="Button.chipbtn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Foreground" Value="{DynamicResource RpSecondary}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="Button.chipbtn.on">
+            <Setter Property="Background" Value="{DynamicResource RpAccentSoft}" />
+            <Setter Property="Foreground" Value="{DynamicResource RpAccent}" />
+        </Style>
+        <Style Selector="Button.colhead">
+            <Setter Property="Foreground" Value="{DynamicResource RpMuted}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.small">
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="ListBox.tree > ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+        <Style Selector="ListBox.tree > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource RpAccentSoft}" />
+        </Style>
+        <Style Selector="TextBlock.num">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Styles>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,1" Padding="12,8" Background="{DynamicResource RpBrandBar}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <v:FeatureTitle Title="Library Check" Icon="{StaticResource IconLibrary}" Home="{Binding GoHomeCommand}" />
+                <Button Classes="primary" Command="{Binding CheckCommand}" IsEnabled="{Binding CanCheck}" ToolTip.Tip="Looks through the folder. Only new or changed videos are read. Changes nothing. (F5)">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconSearch}" /><TextBlock Text="Check" /></StackPanel>
+                </Button>
+                <Button Classes="tool" Command="{Binding TestCommand}" IsEnabled="{Binding CanTest}"
+                        ToolTip.Tip="Select a film, season or show first. Measures 3 episodes per season (all of them if they differ a lot) and every film, about 1 to 3 minutes each. Changes nothing.">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconCompare}" /><TextBlock Text="Test the selected" /></StackPanel>
+                </Button>
+                <Button Classes="tool" Command="{Binding StopCommand}" IsVisible="{Binding IsBusy}" ToolTip.Tip="Stop (Esc)">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconStop}" /><TextBlock Text="Stop" /></StackPanel>
+                </Button>
+                <Button Classes="tool" Margin="6,0,0,0" Command="{Binding ChooseFolderCommand}" IsEnabled="{Binding IsIdle}" ToolTip.Tip="Choose a folder, or drop one here">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Path Classes="icon accent" Data="{StaticResource IconFolder}" />
+                        <TextBlock Text="{Binding FolderLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Classes="secondary" Text="{Binding FolderSubtitle}" FontSize="12" VerticalAlignment="Center" MaxWidth="420" TextTrimming="PrefixCharacterEllipsis" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,12">
+            <Border Classes="banner blocker" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+            </Border>
+
+            <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,12" IsVisible="{Binding IsBusy}">
+                <TextBlock Text="{Binding Stage}" TextTrimming="CharacterEllipsis" />
+                <ProgressBar Classes="slim" Value="{Binding Percent}" Maximum="100" MinWidth="0" />
+            </StackPanel>
+
+            <Border Grid.Row="2" Background="{DynamicResource RpPanel}" CornerRadius="8" Padding="14,8" Margin="0,0,0,8" IsVisible="{Binding HasReport}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" IsEnabled="{Binding IsIdle}" ToolTip.Tip="The quality the estimates, tests and Add to Compress use">
+                        <TextBlock Classes="secondary" Text="Films" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding PresetNames}" SelectedIndex="{Binding FilmPresetIndex}" MinWidth="105" />
+                        <TextBlock Classes="secondary" Text="Episodes" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <ComboBox ItemsSource="{Binding PresetNames}" SelectedIndex="{Binding EpisodePresetIndex}" MinWidth="105" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </DockPanel>
+            </Border>
+
+            <Panel Grid.Row="3">
+                <Border IsVisible="{Binding ShowEmpty}" BorderBrush="{DynamicResource RpBorder}" BorderThickness="1" CornerRadius="8">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                        <Path Classes="icon dim" Data="{StaticResource IconLibrary}" Width="40" Height="40" HorizontalAlignment="Center" />
+                        <TextBlock Classes="h" Text="Which videos are bigger than they need to be?" HorizontalAlignment="Center" />
+                        <TextBlock Classes="secondary" Text="Choose a library folder or drop one here. ReelPrep looks at length, picture and bitrate, and changes nothing." HorizontalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                            <Button Classes="tool" Content="Choose a folder" Command="{Binding ChooseFolderCommand}" />
+                            <Button Classes="primary" Content="Check" Command="{Binding CheckCommand}" IsEnabled="{Binding CanCheck}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Grid RowDefinitions="Auto,Auto,*" IsVisible="{Binding HasReport}">
+                    <WrapPanel>
+                            <Button Classes="chipbtn" Classes.on="{Binding View, Converter={x:Static vm:Converters.Is}, ConverterParameter=Worth}" Content="{Binding WorthText}" Command="{Binding ShowCommand}" CommandParameter="Worth" />
+                            <Button Classes="chipbtn" Classes.on="{Binding View, Converter={x:Static vm:Converters.Is}, ConverterParameter=High}" Content="{Binding HighText}" Command="{Binding ShowCommand}" CommandParameter="High" />
+                            <Button Classes="chipbtn" Classes.on="{Binding View, Converter={x:Static vm:Converters.Is}, ConverterParameter=Medium}" Content="{Binding MediumText}" Command="{Binding ShowCommand}" CommandParameter="Medium" />
+                            <Button Classes="chipbtn" Classes.on="{Binding View, Converter={x:Static vm:Converters.Is}, ConverterParameter=Low}" Content="{Binding LowText}" Command="{Binding ShowCommand}" CommandParameter="Low" />
+                            <Button Classes="chipbtn" Classes.on="{Binding View, Converter={x:Static vm:Converters.Is}, ConverterParameter=Leave}" Content="{Binding LeaveText}" Command="{Binding ShowCommand}" CommandParameter="Leave" />
+                            <Button Classes="chipbtn" Classes.on="{Binding View, Converter={x:Static vm:Converters.Is}, ConverterParameter=Plex}" Content="{Binding PlexText}" Command="{Binding ShowCommand}" CommandParameter="Plex" />
+                            <Button Classes="chipbtn" Classes.on="{Binding View, Converter={x:Static vm:Converters.Is}, ConverterParameter=All}" Content="{Binding AllText}" Command="{Binding ShowCommand}" CommandParameter="All" />
+                        <Button Classes="link" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="16,0,10,0" />
+                        <Button Classes="link" Content="Collapse all" Command="{Binding CollapseAllCommand}" />
+                    </WrapPanel>
+                    <Grid Grid.Row="1" ColumnDefinitions="330,120,95,150,115,85,*,Auto" Height="30" Margin="0,4,16,0">
+                            <Button Grid.Column="0" Classes="link colhead" HorizontalAlignment="Left" Content="{Binding NameHead}" Command="{Binding SortCommand}" CommandParameter="Name" ToolTip.Tip="Order by this. Click again to turn it round" />
+                            <Button Grid.Column="1" Classes="link colhead" HorizontalAlignment="Left" Content="{Binding PriorityHead}" Command="{Binding SortCommand}" CommandParameter="Priority" ToolTip.Tip="Order by this. Click again to turn it round" />
+                            <Button Grid.Column="2" Classes="link colhead" HorizontalAlignment="Right" Content="{Binding SizeHead}" Command="{Binding SortCommand}" CommandParameter="Size" ToolTip.Tip="Order by this. Click again to turn it round" />
+                            <Button Grid.Column="3" Classes="link colhead" HorizontalAlignment="Right" Content="{Binding SavesHead}" Command="{Binding SortCommand}" CommandParameter="Saves" ToolTip.Tip="Order by this. Click again to turn it round" />
+                            <Button Grid.Column="4" Classes="link colhead" HorizontalAlignment="Right" Content="{Binding KbpsHead}" Command="{Binding SortCommand}" CommandParameter="Kbps" ToolTip.Tip="Order by this. Click again to turn it round" />
+                        <TextBlock Grid.Column="5" Classes="num muted" FontSize="12" Text="Length" />
+                        <TextBlock Grid.Column="6" Classes="muted" FontSize="12" Text="Why" VerticalAlignment="Center" Margin="16,0,0,0" />
+                    </Grid>
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,0">
+                        <ListBox Classes="tree" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:LibraryRow">
+                                    <Grid ColumnDefinitions="330,120,95,150,115,85,*,Auto" Height="32" Background="Transparent" Margin="0,0,16,0" DoubleTapped="OnRowDoubleTapped">
+                                        <DockPanel Margin="{Binding Indent}" HorizontalSpacing="6" VerticalAlignment="Center">
+                                            <Button Classes="arrow" Command="{Binding ToggleCommand}" IsVisible="{Binding IsFolder}" Foreground="{DynamicResource RpSecondary}" Padding="4,0,2,0">
+                                                <Panel>
+                                                    <Path Classes="icon" Data="{StaticResource IconChevronDown}" Width="11" Height="11" IsVisible="{Binding IsExpanded}" />
+                                                    <Path Classes="icon" Data="{StaticResource IconChevronRight}" Width="11" Height="11" IsVisible="{Binding !IsExpanded}" />
+                                                </Panel>
+                                            </Button>
+                                            <Border Width="17" IsVisible="{Binding IsFile}" />
+                                            <Path Classes="icon dim" Data="{StaticResource IconFolder}" Width="15" Height="15" IsVisible="{Binding IsFolder}" />
+                                            <Path Classes="icon dim" Data="{StaticResource IconFilm}" Width="15" Height="15" IsVisible="{Binding IsFile}" />
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}"
+                                                       FontWeight="{Binding IsFolder, Converter={x:Static vm:Converters.Bold}}" />
+                                        </DockPanel>
+                                        <Border Grid.Column="1" Classes="pill" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                Classes.err="{Binding PriorityClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=err}"
+                                                Classes.warn="{Binding PriorityClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=warn}"
+                                                Classes.info="{Binding PriorityClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=info}"
+                                                Classes.ok="{Binding PriorityClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=ok}">
+                                            <TextBlock Text="{Binding PriorityText}" />
+                                        </Border>
+                                        <TextBlock Grid.Column="2" Classes="num" Text="{Binding SizeText}" />
+                                        <TextBlock Grid.Column="3" Classes="num" Text="{Binding SavesText}" />
+                                        <TextBlock Grid.Column="4" Classes="num secondary" Text="{Binding KbpsText}" />
+                                        <TextBlock Grid.Column="5" Classes="num secondary" Text="{Binding LengthText}" />
+                                        <TextBlock Grid.Column="6" Classes="secondary" FontSize="12" Text="{Binding Why}" ToolTip.Tip="{Binding Why}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="16,0,10,0" />
+                                        <StackPanel Grid.Column="7" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Button Classes="tool small" Content="{Binding DirectText}" IsVisible="{Binding CanDirect}" ToolTip.Tip="These would make Plex transcode. They wait in Plex Direct Play until you run them"
+                                                    Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).SendToDirectCommand}" CommandParameter="{Binding}" />
+                                            <Button Classes="tool small" Content="{Binding CompressText}" IsVisible="{Binding CanCompress}" ToolTip.Tip="The high and medium ones (or the low ones, where there's nothing else). They wait in Compress until you press Start"
+                                                    Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).AddToCompressCommand}" CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                </Grid>
+            </Panel>
+            <TextBlock Grid.Row="4" Text="{Binding Message}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,10,0,0" MinHeight="22" />
+        </Grid>
+    </DockPanel>
+</UserControl>

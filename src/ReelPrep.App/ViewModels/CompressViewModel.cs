@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ReelPrep.App.Services;
 using ReelPrep.Core;
 using ReelPrep.Core.Compress;
 using ReelPrep.Core.Media;
@@ -21,6 +22,8 @@ public sealed partial class CompressRow(string path) : ObservableObject
     /// <summary>The trial measured for the settings now picked (a change of settings clears it).</summary>
     public Trial? Trial { get; set; }
     public Dictionary<string, Trial> Measured { get; } = [];
+    /// <summary>The preset Library Check suggested for this video; null: the one picked at the top.</summary>
+    public CompressPreset? Suggested { get; set; }
     /// <summary>The trial was measured on another video of the batch.</summary>
     public bool TrialShared { get; set; }
     public bool Finished { get; set; }
@@ -87,13 +90,19 @@ public sealed partial class CompressViewModel : ObservableObject
     public bool CanStart => !IsBusy && Rows.Any(r => r is { Plan: not null, Finished: false });
     public bool HasKept => _kept.Count > 0 && !IsBusy;
     public string KeptText => $"Delete this batch's {Format.Plural(_kept.Count, "original")} ({Format.Size(_keptBytes)})…";
-    public string HomeText => IsBusy ? "Working now" : HasRows ? Format.Plural(Rows.Count, "video") + " in the list" : "Add files or a folder";
+    /// <summary>Videos sent here by Library Check that aren't done yet.</summary>
+    public int WaitingCount => _main.Settings.CompressWaiting.Count;
+    public string WaitingText => $"{WaitingCount:N0} waiting";
+    public bool HasWaiting => WaitingCount > 0;
+    public bool HasSuggested => Rows.Any(r => r is { Suggested: not null, Finished: false });
+    public string SuggestedText => $"{Format.Plural(Rows.Count(r => r is { Suggested: not null, Finished: false }), "video")} from Library Check with the preset it suggested, shown under After.";
+    public string HomeText => IsBusy ? "Working now" : HasWaiting && !HasRows ? Format.Plural(WaitingCount, "video") + " from Library Check" : HasRows ? Format.Plural(Rows.Count, "video") + " in the list" : "Add files or a folder";
 
     partial void OnIsBusyChanged(bool value) { Refresh(); _main.CompressBusyChanged(); }
 
     private void Refresh()
     {
-        foreach (var n in new[] { nameof(IsIdle), nameof(HasRows), nameof(CanStart), nameof(HasKept), nameof(KeptText), nameof(HomeText), nameof(ShowTestFirst) }) OnPropertyChanged(n);
+        foreach (var n in new[] { nameof(IsIdle), nameof(HasRows), nameof(CanStart), nameof(HasKept), nameof(KeptText), nameof(HomeText), nameof(ShowTestFirst), nameof(WaitingCount), nameof(WaitingText), nameof(HasWaiting), nameof(HasSuggested), nameof(SuggestedText) }) OnPropertyChanged(n);
     }
 
     // ---------- settings ----------
@@ -193,14 +202,37 @@ public sealed partial class CompressViewModel : ObservableObject
         SettingsChanged();
     }
 
-    private string Key => $"{_o.Preset}/{(_o.Preset == CompressPreset.Custom ? _o.CustomKbps : 0)}/{_encoder?.UsesCard(_o.Encoder)}";
+    private CompressPreset PresetOf(CompressRow r) => r.Suggested ?? _o.Preset;
+    private string Key(CompressRow r) => $"{PresetOf(r)}/{(PresetOf(r) == CompressPreset.Custom ? _o.CustomKbps : 0)}/{_encoder?.UsesCard(_o.Encoder)}";
+
+    /// <summary>The settings for one video: the picked ones, with its own preset when it has one.</summary>
+    private static CompressOptions For(CompressRow r, CompressOptions o)
+    {
+        var own = o.Clone();
+        if (r.Suggested is { } p) own.Preset = p;
+        return own;
+    }
+
+    /// <summary>One test can stand for videos with the same kind of picture and preset, in the same folder.</summary>
+    private string Like(CompressRow r) => $"{r.Plan!.Kind}|{Key(r)}|{Path.GetDirectoryName(r.Path)?.ToUpperInvariant()}";
+
+    /// <summary>Uses the preset picked at the top for the videos that came with one of their own.</summary>
+    [RelayCommand]
+    private void DropSuggested()
+    {
+        if (IsBusy) return;
+        foreach (var r in Rows.Where(r => !r.Finished)) r.Suggested = null;
+        foreach (var w in _main.Settings.CompressWaiting) (w.Preset, w.Trial) = (_o.Preset, null);
+        SettingsChanged();
+        Refresh();
+    }
 
     private void Save() => _main.Settings.Save();
 
     private void SettingsChanged()
     {
         Save();
-        foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { r.Trial = r.Measured.GetValueOrDefault(Key); r.TrialShared = false; }
+        foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { r.Trial = r.Measured.GetValueOrDefault(Key(r)); r.TrialShared = false; }
         foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { Share(r); ShowPlan(r); }
     }
 
@@ -208,8 +240,8 @@ public sealed partial class CompressViewModel : ObservableObject
     private bool Share(CompressRow r)
     {
         if (!_o.TestFirstOnly || r.Plan == null || r.Trial != null) return false;
-        if (Rows.FirstOrDefault(x => x != r && x.Plan?.Kind == r.Plan.Kind && x.Measured.ContainsKey(Key)) is not { } first) return false;
-        r.Trial = first.Measured[Key];
+        if (Rows.FirstOrDefault(x => x != r && x.Plan != null && x.Measured.ContainsKey(Key(x)) && Like(x) == Like(r)) is not { } first) return false;
+        r.Trial = first.Measured[Key(first)];
         r.TrialShared = true;
         return true;
     }
@@ -220,7 +252,7 @@ public sealed partial class CompressViewModel : ObservableObject
         r.State = "";
         r.Status = "";
         var sound = string.Join(", ", p.Audio.Select(a => a.Describe()));
-        r.AfterDetail = $"{Pixels(p.Width, p.Height)}{(p.Video.IsHdr ? ", HDR to normal colour" : "")} · {(sound.Length > 0 ? sound : "no sound")}";
+        r.AfterDetail = $"{(r.Suggested is { } own ? own + " preset · " : "")}{Pixels(p.Width, p.Height)}{(p.Video.IsHdr ? ", HDR to normal colour" : "")} · {(sound.Length > 0 ? sound : "no sound")}";
         if (r.Trial is { } t)
         {
             r.After = "about " + Format.Size(p.EstimateSize(t.VideoKbps));
@@ -230,7 +262,7 @@ public sealed partial class CompressViewModel : ObservableObject
         }
         else
         {
-            r.After = _o.Preset == CompressPreset.Custom ? "about " + Format.Size(p.EstimateSize(_o.CustomKbps)) : "Known after the test";
+            r.After = PresetOf(r) == CompressPreset.Custom ? "about " + Format.Size(p.EstimateSize(_o.CustomKbps)) : "Known after the test";
             r.Quality = "Not tested";
             r.QualityDetail = "";
         }
@@ -242,7 +274,7 @@ public sealed partial class CompressViewModel : ObservableObject
 
     // ---------- the encoder ----------
 
-    private async Task<Compressor> ReadyAsync(RunReport? report = null, CancellationToken ct = default)
+    internal async Task<Compressor> ReadyAsync(RunReport? report = null, CancellationToken ct = default)
     {
         if (!_main.Tools.Has(ToolId.Ffmpeg) || !_main.Tools.Has(ToolId.Ffprobe)) await _main.Tools.RefreshAsync(ct);
         if (!_main.Tools.Has(ToolId.Ffmpeg) || !_main.Tools.Has(ToolId.Ffprobe))
@@ -268,9 +300,9 @@ public sealed partial class CompressViewModel : ObservableObject
     /// <summary>Called when the screen is opened: finds the graphics card so the choice is right from the start.</summary>
     public async Task OpenedAsync()
     {
-        if (_encoder != null) return;
-        try { await ReadyAsync(); }
+        try { if (_encoder == null) await ReadyAsync(); }
         catch (Exception ex) when (Expected(ex)) { Error = ex.Message; }
+        await ShowWaitingAsync();
     }
 
     private static bool Expected(Exception ex) => ex is IOException or UnauthorizedAccessException or InvalidOperationException or ProbeException
@@ -311,11 +343,69 @@ public sealed partial class CompressViewModel : ObservableObject
         Refresh();
     }
 
+    // ---------- videos sent here by Library Check ----------
+
+    /// <summary>Puts videos on the list to be compressed; they wait there, also through a restart, until they're done or taken off.</summary>
+    internal void AddFromLibrary(IReadOnlyList<WaitingVideo> videos)
+    {
+        var waiting = _main.Settings.CompressWaiting;
+        var known = waiting.Select(w => w.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        waiting.AddRange(videos.Where(v => known.Add(v.Path)));
+        Save();
+        Refresh();
+        if (_encoder != null) _ = ShowWaitingAsync(); // the list was open before; otherwise it's filled when it opens
+    }
+
+    private bool _showing;
+
+    private async Task ShowWaitingAsync()
+    {
+        if (_showing) return;
+        _showing = true;
+        try
+        {
+            while (true)
+            {
+                var there = Rows.Where(r => !r.Finished).Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var fresh = _main.Settings.CompressWaiting.Where(w => !there.Contains(w.Path)).ToList();
+                if (fresh.Count == 0) return;
+                var compressor = await ReadyAsync();
+                var gone = await Task.Run(() => fresh.Where(w => !File.Exists(w.Path) && Directory.Exists(Path.GetPathRoot(w.Path))).ToHashSet());
+                _main.Settings.CompressWaiting.RemoveAll(gone.Contains);
+                var rows = new List<CompressRow>();
+                foreach (var w in fresh.Where(w => !gone.Contains(w)))
+                {
+                    var r = new CompressRow(w.Path) { Suggested = w.Preset };
+                    if (w.Trial != null) r.Trial = r.Measured[Key(r)] = w.Trial;
+                    rows.Add(r);
+                    Rows.Add(r);
+                }
+                if (gone.Count > 0) { Save(); Message = $"{Format.Plural(gone.Count, "video")} from Library Check left out: moved or deleted since."; }
+                foreach (var r in rows) await ReadAsync(compressor, r);
+            }
+        }
+        catch (Exception ex) when (Expected(ex)) { Error = ex.Message; }
+        finally { _showing = false; Refresh(); }
+    }
+
+    private void StopWaiting(IEnumerable<CompressRow> rows)
+    {
+        var paths = rows.Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (_main.Settings.CompressWaiting.RemoveAll(w => paths.Contains(w.Path)) > 0) Save();
+    }
+
+    /// <summary>What's inside the file: from an analysis on this PC when the file hasn't changed since, else read now.</summary>
+    private static async Task<MediaInfo> InfoAsync(Compressor compressor, string path)
+    {
+        var known = await Task.Run(() => new FileInfo(path) is { Exists: true } f ? ProbeCache.For("plex-direct-play").Peek(path, f.Length, f.LastWriteTimeUtc) : null);
+        return known ?? await compressor.ProbeAsync(path, default);
+    }
+
     private async Task ReadAsync(Compressor compressor, CompressRow r)
     {
         try
         {
-            var plan = CompressPlan.Make(await compressor.ProbeAsync(r.Path, default), _o);
+            var plan = CompressPlan.Make(await InfoAsync(compressor, r.Path), _o);
             r.Plan = plan;
             r.Now = Format.Size(plan.Info.Size);
             r.NowDetail = $"{Pixels(plan.Video.Width, plan.Video.Height)} {Codecs.Friendly(plan.Video.Codec)}{(plan.Video.IsHdr ? " HDR" : "")} · {plan.SourceVideoKbps:N0} kb/s";
@@ -327,10 +417,10 @@ public sealed partial class CompressViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Remove(CompressRow row) { if (!IsBusy) Rows.Remove(row); }
+    private void Remove(CompressRow row) { if (!IsBusy) { StopWaiting([row]); Rows.Remove(row); } }
 
     [RelayCommand]
-    private void Clear() { if (!IsBusy) { Rows.Clear(); Message = ""; Error = null; } }
+    private void Clear() { if (!IsBusy) { StopWaiting(Rows); Rows.Clear(); Message = ""; Error = null; } }
 
     // ---------- work ----------
 
@@ -388,8 +478,8 @@ public sealed partial class CompressViewModel : ObservableObject
         if (r.Trial is { } known) return known;
         if (Share(r)) { ShowPlan(r); return r.Trial!; }
         Begin(r, "Testing quality");
-        var (best, _) = await c.TestAsync(r.Plan!, _o.Clone(), Progress(r, batch), ct);
-        r.Trial = r.Measured[Key] = best;
+        var (best, _) = await c.TestAsync(r.Plan!, For(r, _o), Progress(r, batch), ct);
+        r.Trial = r.Measured[Key(r)] = best;
         ShowPlan(r);
         return best;
     }
@@ -424,9 +514,9 @@ public sealed partial class CompressViewModel : ObservableObject
     {
         if (r.Plan == null) return;
         var c = await ReadyAsync(ct: ct);
-        var setting = _o.Preset == CompressPreset.Custom ? Compressor.Untested(_o) : (await TestRowAsync(c, r, ct)).Setting;
+        var setting = PresetOf(r) == CompressPreset.Custom ? Compressor.Untested(_o) : (await TestRowAsync(c, r, ct)).Setting;
         Begin(r, "Making a 30-second clip");
-        var preview = await c.PreviewAsync(r.Plan, setting, _o.Clone(), Progress(r), ct);
+        var preview = await c.PreviewAsync(r.Plan, setting, For(r, _o), Progress(r), ct);
         ShowPlan(r);
         if (CompareDialog != null) await CompareDialog(r.Name, preview);
     });
@@ -434,9 +524,9 @@ public sealed partial class CompressViewModel : ObservableObject
     /// <summary>What the batch will do, for its clock: which videos get a test of their own is known beforehand.</summary>
     private List<BatchClock.Job> Jobs(IReadOnlyList<CompressRow> rows, CompressOptions o)
     {
-        var known = Rows.Where(r => r.Plan != null && r.Measured.ContainsKey(Key)).Select(r => r.Plan!.Kind).ToHashSet();
+        var known = Rows.Where(r => r.Plan != null && r.Measured.ContainsKey(Key(r))).Select(Like).ToHashSet();
         return [.. rows.Select(r => new BatchClock.Job(Math.Max(1, r.Plan!.Info.DurationSeconds) * (r.Plan.Width * (double)r.Plan.Height + 0.25 * r.Plan.Video.Width * r.Plan.Video.Height),
-            o.TestQuality && r.Trial == null && (known.Add(r.Plan.Kind) || !o.TestFirstOnly)))];
+            o.TestQuality && r.Trial == null && (known.Add(Like(r)) || !o.TestFirstOnly)))];
     }
 
     [RelayCommand]
@@ -474,7 +564,8 @@ public sealed partial class CompressViewModel : ObservableObject
                 if (rows.IndexOf(r) is > 0 and var n) _batch.Remove(rows[n - 1]);
                 batch.Next();
                 BatchText = batch.Describe();
-                EncodeSetting setting = Compressor.Untested(o);
+                var own = For(r, o);
+                EncodeSetting setting = Compressor.Untested(own);
                 try
                 {
                     if (o.TestQuality)
@@ -489,7 +580,7 @@ public sealed partial class CompressViewModel : ObservableObject
                 batch.Compressing();
                 BatchText = batch.Describe();
                 var plan = r.Plan!;
-                var result = await c.EncodeAsync(plan, setting, o, Progress(r, batch), ct, _main.Run.KeepDates);
+                var result = await c.EncodeAsync(plan, setting, own, Progress(r, batch), ct, _main.Run.KeepDates);
                 report.Row(result.Outcome switch { FileOutcome.Replaced => "OK", FileOutcome.Skipped => "SKIPPED", FileOutcome.Stopped => "STOPPED", _ => "FAILED" }, r.Name,
                     new FilePlan { Path = r.Path, TaskId = "compress", Action = FileAction.Rewrite, Why = $"Compress at {setting}", OutputPath = plan.OutputPath, Size = plan.Info.Size }, result.Output, result.SizeAfter, result.Message);
                 if (result.Outcome == FileOutcome.Stopped) { ShowPlan(r); throw new OperationCanceledException(); }
@@ -499,6 +590,7 @@ public sealed partial class CompressViewModel : ObservableObject
                     batch.Converted();
                     saved += plan.Info.Size - result.SizeAfter;
                     r.Finished = true;
+                    StopWaiting([r]);
                     r.Refresh();
                     r.After = Format.Size(result.SizeAfter);
                     r.State = "ok";

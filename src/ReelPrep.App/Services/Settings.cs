@@ -20,6 +20,13 @@ public sealed class AppSettings
     public PlexCheckOptions PlexCheck { get; set; } = new();
     public RunSettings Run { get; set; } = new();
     public ReelPrep.Core.Compress.CompressOptions Compress { get; set; } = new();
+    /// <summary>Library Check: the folder last checked, and the presets it suggests.</summary>
+    public string? LibraryFolder { get; set; }
+    public ReelPrep.Core.Compress.CompressPreset LibraryFilmPreset { get; set; } = ReelPrep.Core.Compress.CompressPreset.High;
+    public ReelPrep.Core.Compress.CompressPreset LibraryEpisodePreset { get; set; } = ReelPrep.Core.Compress.CompressPreset.Medium;
+    /// <summary>Videos sent on by Library Check and not dealt with yet, so they're still there after a restart.</summary>
+    public List<WaitingVideo> CompressWaiting { get; set; } = [];
+    public List<string> DirectWaiting { get; set; } = [];
     /// <summary>On a network share, keep ReelPrep's working folder at the top of the share instead of in the library folder.</summary>
     public bool WorkAtShare { get; set; }
     /// <summary>Kept originals older than this are deleted when the app starts (at most 14 days).</summary>
@@ -72,6 +79,14 @@ public sealed class AppSettings
         if (RecentFolders.Count > 12) RecentFolders.RemoveRange(12, RecentFolders.Count - 12);
         LastFolder = folder;
     }
+}
+
+/// <summary>A video waiting in Compress, with the preset Library Check suggested and its quality test, if there was one.</summary>
+public sealed class WaitingVideo
+{
+    public required string Path { get; set; }
+    public ReelPrep.Core.Compress.CompressPreset Preset { get; set; }
+    public ReelPrep.Core.Compress.Trial? Trial { get; set; }
 }
 
 /// <summary>Window placement and column widths, saved next to the settings.</summary>

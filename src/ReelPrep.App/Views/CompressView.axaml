@@ -164,6 +164,10 @@
                         <TextBlock Classes="secondary" Text="They become 1080p H.265 with AAC sound, which Plex plays directly." HorizontalAlignment="Center" />
                     </StackPanel>
                     <DockPanel IsVisible="{Binding HasRows}">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="14,0,0,6" IsVisible="{Binding HasSuggested}">
+                            <TextBlock Classes="secondary" Text="{Binding SuggestedText}" VerticalAlignment="Center" />
+                            <Button Classes="link" Content="Use the preset above for all" Command="{Binding DropSuggestedCommand}" IsEnabled="{Binding IsIdle}" />
+                        </StackPanel>
                         <Border DockPanel.Dock="Top" Background="{DynamicResource RpPanel}" Padding="14,6">
                             <Grid ColumnDefinitions="*,170,250,170,130,30">
                                 <TextBlock Classes="head" Text="File" />
@@ -175,6 +179,7 @@
                         </Border>
                         <ScrollViewer>
                             <ItemsControl ItemsSource="{Binding Rows}">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:CompressRow">
                                         <Border BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,0,0,1" Padding="14,9">

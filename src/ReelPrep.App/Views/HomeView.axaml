@@ -5,9 +5,9 @@
              x:DataType="vm:MainWindowViewModel">
     <UserControl.Styles>
         <Style Selector="Button.feature">
-            <Setter Property="Width" Value="320" />
+            <Setter Property="Width" Value="290" />
             <Setter Property="Height" Value="230" />
-            <Setter Property="Padding" Value="26,24" />
+            <Setter Property="Padding" Value="22,22" />
             <Setter Property="CornerRadius" Value="14" />
             <Setter Property="Background" Value="{DynamicResource RpWindow}" />
             <Setter Property="BorderBrush" Value="{DynamicResource RpBorder}" />
@@ -40,7 +40,10 @@
             <WrapPanel HorizontalAlignment="Center" ItemSpacing="20" LineSpacing="20">
                 <Button Classes="feature" Command="{Binding GoToCommand}" CommandParameter="direct">
                     <DockPanel>
-                        <Border Classes="tile" DockPanel.Dock="Top"><Path Classes="icon accent" Data="{StaticResource IconPlexCheck}" Width="28" Height="28" /></Border>
+                        <Panel DockPanel.Dock="Top">
+                            <Border Classes="tile"><Path Classes="icon accent" Data="{StaticResource IconPlexCheck}" Width="28" Height="28" /></Border>
+                            <Border Classes="pill warn" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasDirectWaiting}" ToolTip.Tip="Sent here by Library Check"><TextBlock Text="{Binding DirectWaitingShort}" FontSize="12" /></Border>
+                        </Panel>
                         <TextBlock DockPanel.Dock="Bottom" Foreground="{DynamicResource RpAccent}" FontSize="12" Text="{Binding DirectLastText}" TextTrimming="CharacterEllipsis" />
                         <StackPanel Margin="0,18,0,0" Spacing="6">
                             <TextBlock Text="Plex Direct Play" FontSize="18" FontWeight="SemiBold" />
@@ -50,7 +53,10 @@
                 </Button>
                 <Button Classes="feature" Command="{Binding GoToCommand}" CommandParameter="compress">
                     <DockPanel>
-                        <Border Classes="tile" DockPanel.Dock="Top"><Path Classes="icon accent" Data="{StaticResource IconCompress}" Width="28" Height="28" /></Border>
+                        <Panel DockPanel.Dock="Top">
+                            <Border Classes="tile"><Path Classes="icon accent" Data="{StaticResource IconCompress}" Width="28" Height="28" /></Border>
+                            <Border Classes="pill warn" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding Compress.HasWaiting}" ToolTip.Tip="Sent here by Library Check"><TextBlock Text="{Binding Compress.WaitingText}" FontSize="12" /></Border>
+                        </Panel>
                         <TextBlock DockPanel.Dock="Bottom" Foreground="{DynamicResource RpAccent}" FontSize="12" Text="{Binding Compress.HomeText}" />
                         <StackPanel Margin="0,18,0,0" Spacing="6">
                             <TextBlock Text="Compress" FontSize="18" FontWeight="SemiBold" />
@@ -65,6 +71,16 @@
                         <StackPanel Margin="0,18,0,0" Spacing="6">
                             <TextBlock Text="Compare" FontSize="18" FontWeight="SemiBold" />
                             <TextBlock Classes="secondary" TextWrapping="Wrap" Text="Have the same film from different sources? See which looks best and which to keep." />
+                        </StackPanel>
+                    </DockPanel>
+                </Button>
+                <Button Classes="feature" Command="{Binding GoToCommand}" CommandParameter="library">
+                    <DockPanel>
+                        <Border Classes="tile" DockPanel.Dock="Top"><Path Classes="icon accent" Data="{StaticResource IconLibrary}" Width="28" Height="28" /></Border>
+                        <TextBlock DockPanel.Dock="Bottom" Foreground="{DynamicResource RpAccent}" FontSize="12" Text="{Binding Library.HomeText}" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Margin="0,18,0,0" Spacing="6">
+                            <TextBlock Text="Library Check" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap" Text="Find the films and seasons that are bigger than they need to be, and send them on." />
                         </StackPanel>
                     </DockPanel>
                 </Button>

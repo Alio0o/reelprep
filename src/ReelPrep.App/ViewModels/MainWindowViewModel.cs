@@ -48,6 +48,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         InitProgress();
         Compress = new CompressViewModel(this);
         Versions = new VersionsViewModel(this);
+        Library = new LibraryViewModel(this);
     }
 
     // ---------- the start screen and the three features ----------
@@ -56,27 +57,68 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public VersionsViewModel Versions { get; }
 
-    /// <summary>"home", "direct" (Plex Direct Play), "compress" or "compare".</summary>
+    public LibraryViewModel Library { get; }
+
+    /// <summary>"home", "direct" (Plex Direct Play), "compress", "compare" or "library" (Library Check).</summary>
     [ObservableProperty] public partial string Page { get; set; } = "home";
 
     public bool IsHome => Page == "home";
     public bool IsDirect => Page == "direct";
     public bool IsCompress => Page == "compress";
     public bool IsCompare => Page == "compare";
+    public bool IsLibrary => Page == "library";
     /// <summary>Any feature is working on files.</summary>
-    public bool AnyBusy => IsBusy || Compress.IsBusy || Versions.IsBusy;
+    public bool AnyBusy => IsBusy || Compress.IsBusy || Versions.IsBusy || Library.IsBusy;
     public string DirectLastText => IsRunning ? "Running now" : IsAnalyzing ? "Analyzing now" : HasFolder ? $"Last: {FolderLabel}" : "Choose a folder to begin";
 
     internal void CompressBusyChanged() => Notify(nameof(AnyBusy));
 
-    partial void OnPageChanged(string value) => Notify(nameof(IsHome), nameof(IsDirect), nameof(IsCompress), nameof(IsCompare), nameof(DirectLastText));
+    partial void OnPageChanged(string value)
+    {
+        Notify(nameof(IsHome), nameof(IsDirect), nameof(IsCompress), nameof(IsCompare), nameof(IsLibrary), nameof(DirectLastText));
+        if (IsLibrary) Library.Opened();
+    }
+
+    // ---------- videos sent here by Library Check ----------
+
+    public bool HasDirectWaiting => Settings.DirectWaiting.Count > 0;
+    public string DirectWaitingShort => $"{Settings.DirectWaiting.Count:N0} waiting";
+    public string DirectWaitingText => $"{Format.Plural(Settings.DirectWaiting.Count, "video")} from Library Check {(Settings.DirectWaiting.Count == 1 ? "is" : "are")} waiting to be looked at.";
+
+    internal void WaitForDirect(IReadOnlyList<string> paths)
+    {
+        Settings.DirectWaiting = [.. Settings.DirectWaiting.Union(paths, StringComparer.OrdinalIgnoreCase)];
+        DirectWaitingChanged();
+    }
+
+    private void DirectWaitingChanged()
+    {
+        Settings.Save();
+        Notify(nameof(HasDirectWaiting), nameof(DirectWaitingShort), nameof(DirectWaitingText));
+    }
+
+    /// <summary>Opens the waiting videos (those of one drive at a time) in the list. Nothing is changed until Run.</summary>
+    [RelayCommand]
+    private void OpenDirectWaiting()
+    {
+        if (IsBusy || !HasDirectWaiting) return;
+        var first = Path.GetPathRoot(Settings.DirectWaiting[0]);
+        var paths = Settings.DirectWaiting.Where(p => string.Equals(Path.GetPathRoot(p), first, StringComparison.OrdinalIgnoreCase)).ToList();
+        UseOnly(paths);
+        if (Only.Count == 0) return;
+        Settings.DirectWaiting = [.. Settings.DirectWaiting.Except(paths)];
+        DirectWaitingChanged();
+    }
+
+    [RelayCommand]
+    private void DropDirectWaiting() { Settings.DirectWaiting = []; DirectWaitingChanged(); }
 
     [RelayCommand]
     private void GoTo(string page) => Page = page;
 
     /// <summary>F5, F7 and Esc belong to the screen that's open.</summary>
     [RelayCommand]
-    private async Task KeyAnalyze() { if (IsDirect) await AnalyzeAsync(auto: false); }
+    private async Task KeyAnalyze() { if (IsDirect) await AnalyzeAsync(auto: false); else if (IsLibrary) await Library.CheckCommand.ExecuteAsync(null); }
 
     [RelayCommand]
     private async Task KeyRun()
@@ -91,6 +133,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (IsCompress) Compress.StopCommand.Execute(null);
         else if (IsCompare) Versions.StopCommand.Execute(null);
+        else if (IsLibrary) Library.StopCommand.Execute(null);
         else Stop();
     }
 
@@ -891,8 +934,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Shown over the window while a folder is dragged onto it.</summary>
     [ObservableProperty] public partial bool IsDropTarget { get; set; }
 
-    public string DropTitle => IsCompress ? "Drop to compress" : IsCompare ? "Drop to compare" : IsHome ? "Drop a folder or videos" : "Drop to open";
-    public string DropHint => IsCompress ? "Videos, or a folder of them" : IsCompare ? "2 to 4 versions of the same film" : IsHome ? "A folder opens in Plex Direct Play, videos open in Compress" : "A folder, or only the videos you want";
+    public string DropTitle => IsCompress ? "Drop to compress" : IsCompare ? "Drop to compare" : IsLibrary ? "Drop to check" : IsHome ? "Drop a folder or videos" : "Drop to open";
+    public string DropHint => IsCompress ? "Videos, or a folder of them" : IsCompare ? "2 to 4 versions of the same film" : IsLibrary ? "One folder" : IsHome ? "A folder opens in Plex Direct Play, videos open in Compress" : "A folder, or only the videos you want";
 
     partial void OnIsDropTargetChanged(bool value) => Notify(nameof(DropTitle), nameof(DropHint));
 
@@ -900,7 +943,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public void Drop(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0) return;
-        if (IsCompare) _ = Versions.AddAsync(paths);
+        if (IsLibrary) { if (Directory.Exists(paths[0])) _ = Library.UseFolderAsync(paths[0]); else Library.Error = "Drop a folder here, not a video."; }
+        else if (IsCompare) _ = Versions.AddAsync(paths);
         else if (IsCompress || (IsHome && !Directory.Exists(paths[0]))) { Page = "compress"; _ = Compress.AddAsync(paths); }
         else UseDropped(paths);
     }
@@ -989,11 +1033,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (!AnyBusy) return true;
         if (ConfirmDialog != null && !await ConfirmDialog("Stop and close?", IsRunning || Compress.IsBusy
                 ? "A file is being processed. Closing stops it: the unfinished new file is deleted and its original stays as it was. Files already done stay done."
-                : Versions.IsBusy ? "Compare is still measuring. It only reads your files, so nothing is lost." : "Analyze is still reading files.", "Stop and close"))
+                : Versions.IsBusy ? "Compare is still measuring. It only reads your files, so nothing is lost." : Library.IsBusy ? "Library Check is still working. It only reads your files, so nothing is lost." : "Analyze is still reading files.", "Stop and close"))
             return false;
         Stop();
         Compress.StopCommand.Execute(null);
         Versions.StopCommand.Execute(null);
+        Library.StopCommand.Execute(null);
         return true;
     }
 
