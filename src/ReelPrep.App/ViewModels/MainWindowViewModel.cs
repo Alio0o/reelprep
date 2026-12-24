@@ -34,6 +34,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public MainWindowViewModel()
     {
         Settings = AppSettings.Load();
+        Workspace.AtShare = Settings.WorkAtShare;
         Tools = new ToolSet(Settings.ToolPaths);
         Cleaner = Settings.Cleaner.Clone();
         Audio = Settings.Audio.Clone();
@@ -164,7 +165,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool CanRun => Results != null && !IsBusy && Results.ToRun().Count > 0;
     public bool HasReport => ReportDir != null;
 
-    partial void OnFolderChanged(string value) => Notify(nameof(HasFolder), nameof(FolderIsNetwork), nameof(FolderLabel), nameof(FolderSubtitle), nameof(CanAnalyze), nameof(CanClear), nameof(ReadThroughHint));
+    partial void OnFolderChanged(string value) => Notify(nameof(HasFolder), nameof(FolderIsNetwork), nameof(FolderLabel), nameof(FolderSubtitle), nameof(CanAnalyze), nameof(CanClear), nameof(ReadThroughHint), nameof(OriginalsText));
     partial void OnIsAnalyzingChanged(bool value) => NotifyState();
     partial void OnIsRunningChanged(bool value) => NotifyState();
     partial void OnReportDirChanged(string? value) => OnPropertyChanged(nameof(HasReport));
@@ -513,8 +514,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     };
 
     public string OriginalsText => Run.KeepOriginals
-        ? $"Originals are kept in .reelprep\\originals next to your videos, and deleted after {Settings.KeepDays} days or when you empty them."
+        ? $"Originals are kept in {OriginalsPlace}, and deleted after {Settings.KeepDays} days or when you empty them."
         : "Originals are deleted as soon as the new file is checked and in place.";
+
+    /// <summary>Where the open folder's originals go, e.g. "\\NAS\Media\.reelprep\originals".</summary>
+    private string OriginalsPlace => HasFolder && Workspace.For(Folder) is { IsAtShare: true } w ? Originals.Dir(w.Base) : ".reelprep\\originals in this folder";
 
     private void SaveRun()
     {
@@ -753,11 +757,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             var lines = new List<string>();
             if (others > 0) lines.Add($"• {Format.Plural(others, "file")} left out: Compress is working on {(others == 1 ? "it" : "them")}. Analyze again once it has finished.");
-            if (!chain.IsSingle) lines.Add($"• Each file goes through {chain.Name}, in that order. Every step works on the result of the one before, on a copy in .reelprep\\work; the original is replaced once, after the last step's check.");
+            if (!chain.IsSingle) lines.Add($"• Each file goes through {chain.Name}, in that order. Every step works on the result of the one before, on a copy in ReelPrep's working folder; the original is replaced once, after the last step's check.");
             if (header > 0) lines.Add($"• {Format.Plural(header, "file")} edited in place: only the header changes, nothing is copied.");
             if (rewrite > 0) lines.Add($"• {Format.Plural(rewrite, "file")} rewritten (about {Format.Size(written)} written). Each new file is checked, then replaces its original straight away.");
             lines.Add(Run.KeepOriginals
-                ? $"• Replaced originals are kept in .reelprep\\originals in {Folder} (deleted after {Settings.KeepDays} days, or when you empty them)."
+                ? $"• Replaced originals are kept in {Originals.Dir(Workspace.For(Folder).Base)} (deleted after {Settings.KeepDays} days, or when you empty them)."
                 : "• Replaced originals are deleted as soon as the new file is checked and in place.");
             if (FolderIsNetwork && rewrite > 0) lines.Add("• This folder is on the network: every rewritten file travels to this PC and back.");
             if (!await ConfirmDialog($"Change {Format.Plural(files.Count, "file")}?", string.Join("\n", lines), "Run")) return;
@@ -765,6 +769,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             files.RemoveAll(f => Compress.WillReplace(f.Plan.Path, f.Plan.Size));
             if (files.Count == 0 || IsBusy) return;
         }
+        var folder = Results.RootPath;
+        if (rewrite > 0 && await System.Threading.Tasks.Task.Run(() => Workspace.Problem(folder)) is { } problem) { Error = problem; return; }
+        if (IsBusy) return;
 
         Error = null;
         _toReplace.AddRange(files);
@@ -782,7 +789,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         runner.StepStarted += OnStepStarted;
         Log($"Running the {chain.ProseName} on {Format.Plural(files.Count, "file")}. Report: {report.Dir}");
         int ok = 0, failed = 0, stopped = 0;
-        bool keptAny = false;
+        string? keptRoot = null;
         try
         {
             foreach (var row in files)
@@ -805,7 +812,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 else if (result.Outcome == FileOutcome.Failed) { failed++; Log($"Failed: {row.Name}: {result.Message}"); }
                 if (result.KeptAt != null)
                 {
-                    keptAny = true;
+                    keptRoot = result.KeptRoot;
                     _runKept.Add(result.KeptAt);
                     _runKeptBytes += row.Plan.Size;
                 }
@@ -820,9 +827,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             IsRunning = false;
             _cts.Dispose();
             _cts = null;
-            if (keptAny && !Settings.KeptRoots.Contains(Results.RootPath, StringComparer.OrdinalIgnoreCase))
+            if (keptRoot != null && !Settings.KeptRoots.Contains(keptRoot, StringComparer.OrdinalIgnoreCase))
             {
-                Settings.KeptRoots.Add(Results.RootPath);
+                Settings.KeptRoots.Add(keptRoot);
                 Settings.Save();
             }
             Results.RefreshAll();
@@ -933,7 +940,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (!HasRunKept) return;
         if (ConfirmDialog != null && !await ConfirmDialog($"Delete {Format.Plural(_runKept.Count, "original")} for good?",
-                $"The originals this run replaced ({Format.Size(_runKeptBytes)}) are deleted from .reelprep\\originals next to your videos.\n\n"
+                $"The originals this run replaced ({Format.Size(_runKeptBytes)}) are deleted from ReelPrep's originals folder.\n\n"
                 + "They are deleted permanently, not moved to the Recycle Bin: Windows has no Recycle Bin for network shares, and on a local disk it would keep using the space. "
                 + "Do this once you've checked the new files (in Plex, say). It can't be undone.", "Delete for good"))
             return;
@@ -1072,7 +1079,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (KeptOriginalsDialog == null) return;
         var roots = Settings.KeptRoots.ToList();
-        if (HasFolder && !roots.Contains(Folder, StringComparer.OrdinalIgnoreCase)) roots.Insert(0, Folder);
+        if (HasFolder)
+            foreach (var r in new[] { Folder, Workspace.For(Folder).Base })
+                if (!roots.Contains(r, StringComparer.OrdinalIgnoreCase)) roots.Insert(0, r);
         var vm = new KeptOriginalsViewModel(roots, ConfirmDialog, Settings.KeepDays);
         await KeptOriginalsDialog(vm);
     }

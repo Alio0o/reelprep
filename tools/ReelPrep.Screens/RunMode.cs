@@ -5,7 +5,7 @@ using ReelPrep.Core.Tools;
 namespace ReelPrep.Screens;
 
 /// <summary>
-/// --run cleaner|audio|chain &lt;folder&gt; [--delete] [--readthrough] [--only text] [--stop-after seconds] [--no-wait] [--keep-subs] [--analyze-only]; "plex": Plex Direct Play with both others
+/// --run cleaner|audio|chain &lt;folder&gt; [--delete] [--readthrough] [--only text] [--stop-after seconds] [--no-wait] [--keep-subs] [--analyze-only] [--share]; "plex": Plex Direct Play with both others
 /// Analyze, then run the task on every file that needs it with the app's runner and report. Afterwards it waits for
 /// the network share's cached dates to expire and checks every done file still has its old modified date.
 /// </summary>
@@ -29,6 +29,7 @@ internal static class RunMode
             KeepOriginals = !flags.Contains("--delete"),
             ReadThrough = flags.Contains("--readthrough") ? ReadThroughMode.Always : ReadThroughMode.LocalOnly,
         };
+        ReelPrep.Core.Workspace.AtShare = flags.Contains("--share"); // the setting for network drives
         string? only = Flag(flags, "--only");
         double? stopAfter = Flag(flags, "--stop-after") is { } s ? double.Parse(s, System.Globalization.CultureInfo.InvariantCulture) : null;
 

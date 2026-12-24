@@ -15,7 +15,7 @@ public sealed class RunSettings
     public bool KeepOriginals { get; set; } = true;
     /// <summary>After the structure check, read the whole new file once more to be sure every part of it is readable.</summary>
     public ReadThroughMode ReadThrough { get; set; } = ReadThroughMode.LocalOnly;
-    /// <summary>Give the new file the original's modified date, so Plex's "Recently added" order doesn't change.</summary>
+    /// <summary>Changed files keep the original's created and modified dates; off, they get the current date.</summary>
     public bool KeepDates { get; set; } = true;
 
     public RunSettings Clone() => (RunSettings)MemberwiseClone();
@@ -23,7 +23,7 @@ public sealed class RunSettings
 
 public enum FileOutcome { Replaced, Edited, Skipped, Failed, Stopped }
 
-public sealed record FileResult(FileOutcome Outcome, string Message, string Output, long SizeAfter, string? KeptAt = null)
+public sealed record FileResult(FileOutcome Outcome, string Message, string Output, long SizeAfter, string? KeptAt = null, string? KeptRoot = null)
 {
     public bool Ok => Outcome is FileOutcome.Replaced or FileOutcome.Edited;
 }
@@ -32,9 +32,9 @@ public sealed record FileResult(FileOutcome Outcome, string Message, string Outp
 /// Carries out plans one file at a time, the same way for every task:
 /// <list type="bullet">
 /// <item>Header-only changes: the tool edits the file in place (seconds, even on a NAS), then it is read back and checked.</item>
-/// <item>Rewrites: a hidden ".name.reelprep-partial" is written next to the original (no video extension, so Plex
-/// ignores it), checked against the plan, optionally read through end to end, then swapped in with two renames
-/// (<see cref="SafeReplace"/>). Until the swap the original is untouched; a failure just deletes the partial.</item>
+/// <item>Rewrites: the new file is written in ReelPrep's own folder (<see cref="Workspace"/>), never beside the original,
+/// checked against the plan, optionally read through end to end, then swapped in with two renames
+/// (<see cref="SafeReplace"/>). Until the swap the original is untouched; a failure just deletes the new file.</item>
 /// </list>
 /// Each file is replaced as soon as it's checked: there's no waiting for the rest of the run.
 /// </summary>
@@ -50,26 +50,47 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
     /// <summary>A chain moved on to its next step (not raised for a single task).</summary>
     public event StepHandler? StepStarted;
 
+    private readonly Workspace _workspace = Workspace.For(root);
+    private bool _swapFailed;
+
+    private FileResult Swap(FilePlan plan, string made, string final, string message)
+    {
+        long size = new FileInfo(made).Length;
+        string? kept;
+        try
+        {
+            kept = SafeReplace.Swap(_workspace.Base, _workspace.Resolve(plan.Path), made, _workspace.Resolve(final), settings.KeepOriginals, DateTime.Now, settings.KeepDates);
+        }
+        catch (Exception) { _swapFailed = true; throw; }
+        return new FileResult(FileOutcome.Replaced, message, final, size, kept, kept == null ? null : _workspace.Base);
+    }
+
     public async Task<FileResult> RunFileAsync(FilePlan plan, CancellationToken ct)
     {
         var rel = Paths.Relative(root, plan.Path);
         FileResult result;
-        string? temp = null, work = null;
+        string? work = null;
         try
         {
+            if (_swapFailed)
+            {
+                // A swap was cut short (the network dropped, say): put that file right before going on.
+                foreach (var line in await Task.Run(() => SafeReplace.Recover(_workspace.Base), ct)) report?.ToolOutput(rel, line);
+                _swapFailed = false;
+            }
             if (!plan.ChangesSomething) result = new FileResult(FileOutcome.Skipped, plan.Why, plan.Path, plan.Size);
             else if (!File.Exists(plan.Path)) result = new FileResult(FileOutcome.Failed, "The file isn't there any more.", plan.Path, 0);
             else if (Changed(plan)) result = new FileResult(FileOutcome.Failed, "The file changed after it was analyzed. Analyze again.", plan.Path, plan.Size);
             else if (plan.IsChain)
             {
-                work = WorkFiles.NewRun(root);
+                work = WorkFiles.NewRun(_workspace.Base);
                 result = await RunChainAsync(plan, rel, work, ct);
             }
             else if (plan.Action == FileAction.InPlace) result = await EditInPlaceAsync(chain.Steps[0], plan, plan, rel, ct);
             else
             {
-                temp = SafeReplace.TempPath(plan.OutputPath);
-                result = await RewriteAsync(plan, rel, temp, ct);
+                work = WorkFiles.NewRun(_workspace.Base);
+                result = await RewriteAsync(plan, rel, work, ct);
             }
         }
         catch (OperationCanceledException)
@@ -80,7 +101,6 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
         {
             result = new FileResult(FileOutcome.Failed, ex.Message, plan.Path, plan.Size);
         }
-        if (temp != null && result.Outcome != FileOutcome.Replaced) DeleteQuietly(temp);
         if (work != null) WorkFiles.DeleteRun(work);
         if (result.Ok)
             foreach (var s in chain.Steps) { ProbeCache.For(s.Task.Id).Forget(plan.Path); ProbeCache.For(s.Task.Id).Forget(plan.OutputPath); }
@@ -136,10 +156,11 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
 
     // ---------- new file, check, swap ----------
 
-    private async Task<FileResult> RewriteAsync(FilePlan plan, string rel, string temp, CancellationToken ct)
+    private async Task<FileResult> RewriteAsync(FilePlan plan, string rel, string work, CancellationToken ct)
     {
         var final = plan.OutputPath;
         if (CheckRoom(plan, final) is { } problem) return problem;
+        var temp = WorkFiles.Partial(work, final);
 
         var (fail, check) = await WriteAsync(chain.Steps[0], plan, plan, rel, temp, ct);
         if (fail != null) return fail;
@@ -148,10 +169,9 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
         if (readFail != null) return readFail;
 
         Progress?.Invoke(plan, "Replacing", 100);
-        long sizeAfter = new FileInfo(temp).Length;
-        var kept = SafeReplace.Swap(root, plan.Path, temp, final, settings.KeepOriginals, DateTime.Now, settings.KeepDates);
+        var result = Swap(plan, temp, final, check.Message + extra);
         Progress?.Invoke(plan, "Done", 100);
-        return new FileResult(FileOutcome.Replaced, check.Message + extra, final, sizeAfter, kept);
+        return result;
     }
 
     private FileResult? CheckRoom(FilePlan plan, string final)
@@ -159,8 +179,8 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
         if (!final.Equals(plan.Path, StringComparison.OrdinalIgnoreCase) && File.Exists(final))
             return new FileResult(FileOutcome.Failed, $"{Path.GetFileName(final)} is already there; this file was left as it is.", plan.Path, plan.Size);
         long need = Math.Max(plan.EstimatedSize, plan.Size) + Math.Max(plan.Size / 50, 64L << 20);
-        if (Paths.FreeBytes(Path.GetDirectoryName(final)!) is { } free && free < need)
-            return new FileResult(FileOutcome.Failed, $"Not enough free space: about {Size(need)} is needed next to the file, {Size(free)} is free.", plan.Path, plan.Size);
+        if (Paths.FreeBytes(_workspace.Base) is { } free && free < need)
+            return new FileResult(FileOutcome.Failed, $"Not enough free space: about {Size(need)} is needed, {Size(free)} is free.", plan.Path, plan.Size);
         return null;
     }
 
@@ -196,7 +216,6 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
         }
         if (!File.Exists(target) || new FileInfo(target).Length == 0)
             return (new FileResult(FileOutcome.Failed, "The tool finished but wrote nothing.", row.Path, row.Size), null);
-        try { File.SetAttributes(target, File.GetAttributes(target) | FileAttributes.Hidden); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
         Progress?.Invoke(row, "Checking", 100);
         var after = await step.Task.ProbeAsync(tools, target, ct);
@@ -219,7 +238,7 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
     // ---------- a chain of tasks ----------
 
     /// <summary>
-    /// Runs every step on its own copy in .reelprep\work: the original isn't touched until the last step's result has
+    /// Runs every step on its own copy in .reelprep\working: the original isn't touched until the last step's result has
     /// passed its check, then it's replaced in one go (and kept, if that's the choice). Later steps are planned again on
     /// the real result of the step before. When nothing in the chain rewrites the file, the steps edit it in place.
     /// </summary>
@@ -302,10 +321,9 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
         if (!final.Equals(plan.Path, StringComparison.OrdinalIgnoreCase) && File.Exists(final))
             return new FileResult(FileOutcome.Failed, $"{Path.GetFileName(final)} is already there; this file was left as it is.", plan.Path, plan.Size);
         Progress?.Invoke(plan, "Replacing", 100);
-        long sizeAfter = new FileInfo(current).Length;
-        var kept = SafeReplace.Swap(root, plan.Path, current, final, settings.KeepOriginals, DateTime.Now, settings.KeepDates);
+        var result = Swap(plan, current, final, string.Join(" ", messages) + extra);
         Progress?.Invoke(plan, "Done", 100);
-        return new FileResult(FileOutcome.Replaced, string.Join(" ", messages) + extra, final, sizeAfter, kept);
+        return result;
     }
 
     private FileResult Partial(FilePlan plan, FileResult r, int step, bool editedOriginal)

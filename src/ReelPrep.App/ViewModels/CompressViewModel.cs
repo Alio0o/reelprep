@@ -458,6 +458,8 @@ public sealed partial class CompressViewModel : ObservableObject
             int others = before - rows.Count;
             if (rows.Count == 0) { Error = "Plex Direct Play is working on these files; start this once it has finished."; return; }
             if (others > 0) Error = $"{Format.Plural(others, "video")} left out: Plex Direct Play is working on {(others == 1 ? "it" : "them")}. Start again once it has finished.";
+            var folders = rows.Select(r => Path.GetDirectoryName(r.Path)!).Distinct(StringComparer.OrdinalIgnoreCase).DistinctBy(f => Workspace.For(f).Base, StringComparer.OrdinalIgnoreCase).ToList();
+            if (await Task.Run(() => folders.Select(Workspace.Problem).FirstOrDefault(p => p != null), ct) is { } problem) { Error = problem; return; }
             _batch.AddRange(rows);
             // One setting for the whole batch, whatever is clicked meanwhile.
             var o = _o.Clone();
@@ -487,7 +489,7 @@ public sealed partial class CompressViewModel : ObservableObject
                 batch.Compressing();
                 BatchText = batch.Describe();
                 var plan = r.Plan!;
-                var result = await c.EncodeAsync(plan, setting, o, Progress(r, batch), ct);
+                var result = await c.EncodeAsync(plan, setting, o, Progress(r, batch), ct, _main.Run.KeepDates);
                 report.Row(result.Outcome switch { FileOutcome.Replaced => "OK", FileOutcome.Skipped => "SKIPPED", FileOutcome.Stopped => "STOPPED", _ => "FAILED" }, r.Name,
                     new FilePlan { Path = r.Path, TaskId = "compress", Action = FileAction.Rewrite, Why = $"Compress at {setting}", OutputPath = plan.OutputPath, Size = plan.Info.Size }, result.Output, result.SizeAfter, result.Message);
                 if (result.Outcome == FileOutcome.Stopped) { ShowPlan(r); throw new OperationCanceledException(); }
@@ -505,8 +507,7 @@ public sealed partial class CompressViewModel : ObservableObject
                     {
                         _kept.Add(kept);
                         _keptBytes += plan.Info.Size;
-                        var root = Path.GetDirectoryName(r.Path)!;
-                        if (!_main.Settings.KeptRoots.Contains(root, StringComparer.OrdinalIgnoreCase)) { _main.Settings.KeptRoots.Add(root); Save(); }
+                        if (result.KeptRoot is { } root && !_main.Settings.KeptRoots.Contains(root, StringComparer.OrdinalIgnoreCase)) { _main.Settings.KeptRoots.Add(root); Save(); }
                     }
                 }
                 else if (result.Outcome == FileOutcome.Skipped) { r.State = "warn"; r.Status = result.Message; skipped++; }

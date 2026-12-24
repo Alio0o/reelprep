@@ -10,8 +10,8 @@ public sealed record KeptOriginal(string Root, DateTime Day, string RelPath, lon
 }
 
 /// <summary>
-/// Originals kept after replacement: &lt;scanned folder&gt;\.reelprep\originals\&lt;yyyy-MM-dd&gt;\&lt;path&gt;. Same drive or share as
-/// the file, so keeping one is a rename, not a copy. Plex is told to skip the folder (.plexignore). Emptied in one go,
+/// Originals kept after replacement: &lt;base&gt;\.reelprep\originals\&lt;yyyy-MM-dd&gt;\&lt;path&gt;. Same drive or share as
+/// the file, so keeping one is a rename, not a copy. The base is the scanned folder or the top of its share (<see cref="Workspace"/>). Emptied in one go,
 /// and anything older than the retention is deleted when the app starts.
 /// </summary>
 public static class Originals

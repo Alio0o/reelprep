@@ -4,8 +4,7 @@ namespace ReelPrep.Core.Run;
 
 /// <summary>
 /// Puts a checked new file in place of the original with two renames on the same drive or share, never a copy:
-/// the original goes aside (into the kept originals, or next to itself as ".name.reelprep-old"), then the new file
-/// takes its name. Each step is written to a journal first, so a crash, a dropped Wi-Fi link or a power cut in
+/// the original goes aside (into the kept originals, or .reelprep\replacing), then the new file takes its name. Each step is written to a journal first, so a crash, a dropped Wi-Fi link or a power cut in
 /// between is finished (or undone) the next time the folder is analyzed.
 /// </summary>
 public static class SafeReplace
@@ -16,34 +15,17 @@ public static class SafeReplace
 
     /// <summary>One swap or recovery at a time: Compress may replace a file while Plex Direct Play analyzes the same folder.</summary>
     private static readonly Lock Gate = new();
-    private static readonly List<string> Writing = [];
 
-    /// <summary>Marks a new file as being made until disposed, so analyzing its folder doesn't take it for a leftover.</summary>
-    public static IDisposable Claim(string temp)
-    {
-        lock (Writing) Writing.Add(temp);
-        return new Claimed(temp);
-    }
+    /// <summary>One journal per PC: two of them can work on the same share.</summary>
+    public static string JournalPath(string root) => Path.Join(root, Paths.MetaDirName, $"journal-{Environment.MachineName}.jsonl");
 
-    // By name only: the same folder can be open as Z:\ in one place and as \\NAS\share in the other.
-    private static bool IsClaimed(string partial)
-    {
-        lock (Writing) return Writing.Any(w => Paths.Cmp.Equals(Path.GetFileName(w), Path.GetFileName(partial)));
-    }
-
-    private sealed class Claimed(string temp) : IDisposable
-    {
-        public void Dispose() { lock (Writing) Writing.Remove(temp); }
-    }
-
-    public static string JournalPath(string root) => Path.Join(root, Paths.MetaDirName, "journal.jsonl");
-
-    /// <summary>The name a new file is written under while it's made and checked: hidden, and with no video extension.</summary>
-    public static string TempPath(string final) =>
-        Path.Join(Path.GetDirectoryName(final)!, "." + Path.GetFileName(final) + Paths.PartialSuffix);
+    /// <summary>Where an original that isn't kept waits while the new file is renamed into place. Not in the working folder:
+    /// that one is emptied after a crash, and this is the only copy until the swap is done.</summary>
+    public const string AsideDirName = "replacing";
 
     /// <summary>Replaces <paramref name="original"/> with the verified <paramref name="temp"/>, ending at <paramref name="final"/>
-    /// (the same path, or the .mkv beside an .mp4). Returns where the original went (null: deleted).</summary>
+    /// (the same path, or the .mkv beside an .mp4). <paramref name="root"/> is the <see cref="Workspace.Base"/>.
+    /// Returns where the original went (null: deleted).</summary>
     public static string? Swap(string root, string original, string temp, string final, bool keepOriginal, DateTime now, bool preserveTimes = true)
     {
         lock (Gate) return SwapNow(root, original, temp, final, keepOriginal, now, preserveTimes);
@@ -52,34 +34,38 @@ public static class SafeReplace
     private static string? SwapNow(string root, string original, string temp, string final, bool keepOriginal, DateTime now, bool preserveTimes)
     {
         var info = new FileInfo(original);
-        var created = info.CreationTimeUtc;
-        var modified = info.LastWriteTimeUtc;
+        var modified = preserveTimes ? info.LastWriteTimeUtc : DateTime.UtcNow;
+        var created = preserveTimes ? info.CreationTimeUtc : modified;
         bool hidden = info.Attributes.HasFlag(FileAttributes.Hidden);
-        bool readOnly = Paths.ClearReadOnly(original);
 
         var aside = keepOriginal
             ? Originals.Destination(root, original, now)
-            : Path.Join(Path.GetDirectoryName(original)!, "." + Path.GetFileName(original) + Paths.OldSuffix);
-        if (keepOriginal) Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
-        else if (File.Exists(aside)) { Paths.ClearReadOnly(aside); File.Delete(aside); }
+            : Path.Join(root, Paths.MetaDirName, AsideDirName, Guid.NewGuid().ToString("N")[..8] + " " + Path.GetFileName(original));
+        // Everything that can be done beforehand is, so the library folder sees two renames and nothing else.
+        Paths.EnsureMetaDir(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
+        Paths.SetHidden(temp, hidden);
+        Paths.SetTimes(temp, modified, created);
+        bool readOnly = Paths.ClearReadOnly(original);
 
         Write(root, new Entry("start", original, temp, final, aside, keepOriginal, now));
         File.Move(original, aside);
-        Write(root, new Entry("aside", original, temp, final, aside, keepOriginal, now));
         try
         {
+            Write(root, new Entry("aside", original, temp, final, aside, keepOriginal, now));
             File.Move(temp, final);
         }
         catch (Exception)
         {
-            // Put the original back where it was; the new file stays as the partial, and is cleaned up later.
+            // Put the original back where it was.
             try { File.Move(aside, original); Write(root, new Entry("undone", original, temp, final, aside, keepOriginal, now)); }
-            catch (Exception) { /* the journal still says "aside": the next analyze puts it right */ }
+            catch (Exception) { /* the journal still knows: the next file or analyze puts it right */ }
             if (readOnly) Paths.SetReadOnly(original);
             throw;
         }
-        Paths.SetHidden(final, hidden); // before the times: they must be the last change
-        if (preserveTimes) Paths.SetTimes(final, modified, created);
+        // Normally both came along with the rename; Windows can give a reused name the old file's created date.
+        Paths.SetHidden(final, hidden);
+        if (Differs(File.GetLastWriteTimeUtc(final), modified) || Differs(File.GetCreationTimeUtc(final), created)) Paths.SetTimes(final, modified, created);
         if (readOnly)
         {
             Paths.SetReadOnly(final);
@@ -87,10 +73,13 @@ public static class SafeReplace
         }
         if (!keepOriginal)
         {
-            File.Delete(aside);
+            try { File.Delete(aside); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; } // the journal has it deleted later
         }
         Write(root, new Entry("done", original, temp, final, aside, keepOriginal, now));
         return keepOriginal ? aside : null;
+
+        static bool Differs(DateTime a, DateTime b) => Math.Abs((a - b).TotalSeconds) > 2;
     }
 
     private static void Write(string root, Entry e)
@@ -113,9 +102,14 @@ public static class SafeReplace
     private static List<string> RecoverNow(string root)
     {
         var done = new List<string>();
-        var journal = JournalPath(root);
-        if (File.Exists(journal))
+        var meta = Path.Join(root, Paths.MetaDirName);
+        if (!Directory.Exists(meta)) return done;
+        foreach (var journal in Directory.EnumerateFiles(meta, "journal*.jsonl").ToList())
         {
+            // Another PC's journal is its own business, unless it was left behind.
+            bool ours = Paths.Cmp.Equals(journal, JournalPath(root)) || Paths.Cmp.Equals(Path.GetFileName(journal), "journal.jsonl");
+            if (!ours && DateTime.UtcNow - File.GetLastWriteTimeUtc(journal) < TimeSpan.FromHours(24)) continue;
+
             var last = new Dictionary<string, Entry>(Paths.Cmp);
             foreach (var line in File.ReadAllLines(journal))
             {
@@ -125,25 +119,34 @@ public static class SafeReplace
                 }
                 catch (JsonException) { /* a line cut short by the crash itself */ }
             }
+            var unfinished = new List<Entry>();
             foreach (var e in last.Values.Where(e => e.Step is "start" or "aside"))
             {
-                try { done.Add(Finish(e)); }
+                try { done.Add(Finish(e, meta)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     done.Add($"Couldn't finish the interrupted replacement of {e.Original}: {ex.Message}");
-                    continue;
+                    unfinished.Add(e);
                 }
             }
-            try { File.Delete(journal); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            try
+            {
+                // What couldn't be put right stays in the journal: it may be the only trace of where an original is.
+                if (unfinished.Count == 0) File.Delete(journal);
+                else File.WriteAllLines(journal, unfinished.Select(e => JsonSerializer.Serialize(e, Json)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return done;
     }
 
-    private static string Finish(Entry e)
+    private static string Finish(Entry e, string meta)
     {
         var name = Path.GetFileName(e.Original);
-        bool tempThere = File.Exists(e.Temp);
-        if (!File.Exists(e.Aside))
+        bool tempThere = File.Exists(e.Temp), asideThere = File.Exists(e.Aside);
+        // "Isn't there" is also what a dropped network connection looks like.
+        if (!Directory.Exists(meta) || !Directory.Exists(Path.GetDirectoryName(e.Original))) throw new IOException("the folder can't be reached.");
+        if (!asideThere)
         {
             // Either the original never moved (nothing was replaced), or the swap had finished and only the last journal
             // line is missing. A leftover new file is thrown away; it can be made again.
@@ -176,7 +179,6 @@ public static class SafeReplace
         int n = 0;
         foreach (var p in partials)
         {
-            if (IsClaimed(p)) continue;
             try
             {
                 Paths.ClearReadOnly(p);

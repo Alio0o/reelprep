@@ -12,7 +12,7 @@ public sealed record Preview(string OriginalClip, string CompressedClip, IReadOn
 
 /// <summary>
 /// Makes a big video small for Plex: H.265 10-bit at up to 1080p, AAC sound. Finds the setting by encoding short samples
-/// and measuring them against the original (VMAF), then encodes the whole file next to the original, checks it, and swaps
+/// and measuring them against the original (VMAF), then encodes the whole file in ReelPrep's own folder, checks it, and swaps
 /// it in the same safe way as every other ReelPrep task.
 /// </summary>
 public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? report = null)
@@ -158,26 +158,26 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
 
     // ---------- the whole file ----------
 
-    public async Task<FileResult> EncodeAsync(CompressPlan plan, EncodeSetting s, CompressOptions o, ProgressHandler? progress, CancellationToken ct)
+    public async Task<FileResult> EncodeAsync(CompressPlan plan, EncodeSetting s, CompressOptions o, ProgressHandler? progress, CancellationToken ct, bool keepDates = true)
     {
         var path = plan.Info.Path;
         var root = Path.GetDirectoryName(path)!;
-        var temp = SafeReplace.TempPath(plan.OutputPath);
+        var workspace = Workspace.For(root);
+        var work = WorkFiles.NewRun(workspace.Base);
         long estimate = plan.EstimateSize(s.Kbps ?? PresetGoal.Of(o.Preset).CapKbps * plan.SizeShare);
 
-        using var claim = SafeReplace.Claim(temp);
-        bool swapped = false;
         try
         {
-            await Task.Run(() => SafeReplace.Recover(root), ct); // finishes a swap a crash or power cut left half done
+            await Task.Run(() => Workspace.CleanUp(root), ct); // finishes a swap a crash or power cut left half done
             var fi = new FileInfo(path);
             if (!fi.Exists) return Failed("The file isn't there any more.");
             if (fi.Length != plan.Info.Size || fi.LastWriteTimeUtc != plan.Info.ModifiedUtc) return Failed("The file changed after it was added. Remove it from the list and add it again.");
             if (!plan.OutputPath.Equals(path, StringComparison.OrdinalIgnoreCase) && File.Exists(plan.OutputPath))
                 return Failed($"{Path.GetFileName(plan.OutputPath)} is already there; this file was left as it is.");
-            if (Paths.FreeBytes(root) is { } free && free < estimate + (64L << 20))
-                return Failed($"Not enough free space: about {Runner.Size(estimate)} is needed next to the file, {Runner.Size(free)} is free.");
+            if (Paths.FreeBytes(workspace.Base) is { } free && free < estimate + (64L << 20))
+                return Failed($"Not enough free space: about {Runner.Size(estimate)} is needed, {Runner.Size(free)} is free.");
 
+            var temp = WorkFiles.Partial(work, plan.OutputPath);
             bool card = encoder.UsesCard(o.Encoder);
             progress?.Invoke("Compressing", 0);
             if (!card || !await InPartsAsync(plan, s, o, estimate, temp, progress, ct))
@@ -201,17 +201,12 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
 
             ct.ThrowIfCancellationRequested();
             progress?.Invoke("Replacing", 100);
-            var kept = await Task.Run(() => SafeReplace.Swap(root, path, temp, plan.OutputPath, o.KeepOriginals, DateTime.Now), CancellationToken.None);
-            swapped = true;
-            return new FileResult(FileOutcome.Replaced, $"{Runner.Size(plan.Info.Size)} → {Runner.Size(size)}", plan.OutputPath, size, kept);
+            var kept = await Task.Run(() => SafeReplace.Swap(workspace.Base, workspace.Resolve(path), temp, workspace.Resolve(plan.OutputPath), o.KeepOriginals, DateTime.Now, keepDates), CancellationToken.None);
+            return new FileResult(FileOutcome.Replaced, $"{Runner.Size(plan.Info.Size)} → {Runner.Size(size)}", plan.OutputPath, size, kept, kept == null ? null : workspace.Base);
         }
         catch (OperationCanceledException) { return new FileResult(FileOutcome.Stopped, "Stopped. The original wasn't touched.", path, plan.Info.Size); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ProbeException or InvalidOperationException or System.ComponentModel.Win32Exception) { return Failed(ex.Message); }
-        finally
-        {
-            if (!swapped)
-                try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        finally { WorkFiles.DeleteRun(work); }
 
         FileResult Failed(string why) => new(FileOutcome.Failed, why, path, plan.Info.Size);
     }

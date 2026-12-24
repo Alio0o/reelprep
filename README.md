@@ -108,7 +108,7 @@ and **Compare** for choosing between versions of the same film.
 - **Analyze shows every step** under each file: step 1 planned on the file as it is, step 2 on what step 1 will leave.
   Track choices can be changed per step. When the run gets to a step, it is planned again on the real result of the
   step before.
-- **Your original is replaced once, at the end.** The steps work one after the other on a copy in `.reelprep\work`;
+- **Your original is replaced once, at the end.** The steps work one after the other on a copy in ReelPrep's working folder;
   only when the last step's result has passed its check does it replace the original (which is kept, if that's your
   choice: the true original, not an in-between file). If a step fails, the original stays exactly as it was.
 - Files one step has nothing to do for still go through the others.
@@ -125,12 +125,17 @@ and **Compare** for choosing between versions of the same film.
 - **Swapped in one file at a time,** as soon as it's checked, so a stopped or crashed run leaves every file either
   as it was or finished. Unfinished new files are hidden and cleaned up at the next Analyze; a swap that was cut
   short is completed or undone from a small journal.
-- **Your choice per run for the originals:** keep them in `.reelprep\originals` next to your videos (Plex ignores
+- **Never half-made files among your videos.** New files are made in ReelPrep's own `.reelprep` folder and moved into
+  place with a rename, so a media server watching the folder only sees finished ones. That folder is inside the one
+  you're working on; for a NAS, **Tools → Settings → On network drives, keep working files at the top of the share**
+  puts it outside your library folders altogether (`\\NAS\Media\.reelprep`, with the library's own folders inside).
+- **Your choice per run for the originals:** keep them in `.reelprep\originals` (Plex ignores
   it, and you can put any back), or delete them right away. Once you've checked the new files in Plex, **Delete this
   run's originals** (next to the run's summary) deletes the ones that run kept, for good. Anything left is deleted
   after 14 days, or emptied in one go from Kept originals. There's no Recycle Bin on a network share, so deleting
   is permanent either way.
-- **Modified dates are kept,** so Plex doesn't see an old film as newly added. Read-only files stay read-only.
+- **Created and modified dates are kept,** unless you tick **Give changed files a new date** in Settings. Read-only
+  files stay read-only.
 - **A report for every run** (`%LOCALAPPDATA%\ReelPrep\runs`): a CSV of what happened to each file, the exact tool
   commands and their output.
 

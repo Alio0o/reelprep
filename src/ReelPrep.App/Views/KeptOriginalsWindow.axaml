@@ -10,7 +10,7 @@
     <DockPanel Margin="16,14">
         <TextBlock DockPanel.Dock="Top" Classes="h" Text="Kept originals" />
         <TextBlock DockPanel.Dock="Top" Classes="secondary" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,10">
-            <Run Text="The files that were replaced, kept in .reelprep\originals next to your videos (Plex doesn't see them)." />
+            <Run Text="The files that were replaced, kept in ReelPrep's own folder (Plex doesn't see them)." />
             <Run Text="{Binding RetentionText}" />
         </TextBlock>
         <CheckBox DockPanel.Dock="Top" Content="Tick all" IsChecked="{Binding AllChecked}" IsEnabled="{Binding HasRows}" Margin="13,0,0,6" />

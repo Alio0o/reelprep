@@ -20,7 +20,7 @@ internal static class CompressMode
         var o = new CompressOptions();
         foreach (var s in Enum.GetValues<CompressSpeed>()) if (args.Contains("--" + s, StringComparer.OrdinalIgnoreCase)) o.Speed = s;
         if (args.Contains("--cpu")) o.Encoder = EncoderChoice.Processor;
-        var first = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "library";
+        var first = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "medium";
         if (int.TryParse(first, out var kbps)) (o.Preset, o.CustomKbps) = (CompressPreset.Custom, kbps);
         else o.Preset = Enum.Parse<CompressPreset>(first, true);
         var tools = new ToolSet();

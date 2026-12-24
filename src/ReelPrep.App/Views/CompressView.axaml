@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ReelPrep.App.ViewModels"
+             xmlns:v="using:ReelPrep.App.Views"
              x:Class="ReelPrep.App.Views.CompressView"
              x:DataType="vm:CompressViewModel">
     <UserControl.Styles>
@@ -41,10 +42,7 @@
     <DockPanel>
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,1" Padding="12,8" Background="{DynamicResource RpBrandBar}">
             <StackPanel Orientation="Horizontal" Spacing="6">
-                <Button Classes="tool" Command="{Binding GoHomeCommand}" ToolTip.Tip="Back to the start screen">
-                    <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconArrowLeft}" /><TextBlock Text="Home" /></StackPanel>
-                </Button>
-                <TextBlock Text="Compress" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource RpAccent}" VerticalAlignment="Center" Margin="6,0,12,0" />
+                <v:FeatureTitle Title="Compress" Icon="{StaticResource IconCompress}" Home="{Binding GoHomeCommand}" />
                 <Button Classes="tool" Command="{Binding AddFilesCommand}" IsEnabled="{Binding IsIdle}">
                     <StackPanel Orientation="Horizontal" Spacing="6"><Path Classes="icon" Data="{StaticResource IconPlus}" /><TextBlock Text="Add files" /></StackPanel>
                 </Button>
