@@ -78,6 +78,13 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
   - **Picture subtitles** (PGS, VobSub) only cost a transcode while they're on. By default ReelPrep keeps them but
     clears their "default" mark, a quick header edit, so players don't turn them on by themselves. It can instead
     remove them where a text subtitle in the same language is there, or remove them all (both write the file again).
+  - **Loose subtitle files**, beside a video or in its `Subs` folder: ReelPrep keeps one in each of your languages
+    (plus a forced one) and removes other languages, duplicates and formats Plex can't show as text. The kept one goes
+    inside the video when that is written again anyway; otherwise it moves beside the video under a name Plex
+    recognises, which takes a moment. You can also have them always put inside, or left alone. It reads each file to
+    check its language and that it fits the video's length; doubtful ones are left alone and listed under
+    **Subtitles to check**. It can't tell a subtitle that is a few seconds out of step. Removed files are kept with
+    the originals. Compress puts them inside its new files too, and Library Check counts them.
   - The options come in four rows, **Video**, **Audio**, **Subtitles** and **Cleaner**, each with an on/off tick and a
     one-line summary; click a row to open its options. Ticking a step on or off plans the analyzed folder again from
     what was already read, without reading the files again.

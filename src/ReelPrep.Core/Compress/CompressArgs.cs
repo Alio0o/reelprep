@@ -1,5 +1,6 @@
 using System.Globalization;
 using ReelPrep.Core.Media;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 
 namespace ReelPrep.Core.Compress;
@@ -57,7 +58,7 @@ public static class CompressArgs
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats" };
         if (card) a.AddRange(["-hwaccel", "cuda"]);
-        a.AddRange(["-i", p.Info.Path, "-map", $"0:{p.Video.Id}"]);
+        a.AddRange(["-i", p.Info.Path, .. LooseRunner.Inputs(p.Merge), "-map", $"0:{p.Video.Id}"]);
         AddRest(a, p, () => a.AddRange(["-vf", Filters(p, enc), .. Encoder(s, enc, card), "-metadata:s:v:0", "title=Video"]));
         a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
         return a;
@@ -80,6 +81,7 @@ public static class CompressArgs
     public static List<string> Rest(CompressPlan p, string target)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-i", p.Info.Path };
+        a.AddRange(LooseRunner.Inputs(p.Merge));
         AddRest(a, p, () => { });
         a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
         return a;
@@ -132,6 +134,7 @@ public static class CompressArgs
             var disposition = string.Join("+", new[] { t.Track.Forced && !t.Picture ? "forced" : "", t.Track.HearingImpaired ? "hearing_impaired" : "" }.Where(d => d.Length > 0));
             a.AddRange([$"-disposition:s:{i}", disposition.Length > 0 ? disposition : "0"]);
         }
+        a.AddRange(LooseRunner.Outputs(p.Merge, p.Subtitles.Count, mp4: false));
         if (fonts) a.AddRange(["-c:t", "copy"]);
     }
 

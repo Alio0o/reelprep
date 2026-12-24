@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ReelPrep.Core.Media;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 using ReelPrep.Core.Tools;
 
@@ -25,6 +26,8 @@ public enum FileOutcome { Replaced, Edited, Skipped, Failed, Stopped }
 
 public sealed record FileResult(FileOutcome Outcome, string Message, string Output, long SizeAfter, string? KeptAt = null, string? KeptRoot = null)
 {
+    /// <summary>Loose subtitles kept with the originals.</summary>
+    public IReadOnlyList<string> KeptSubtitles { get; init; } = [];
     public bool Ok => Outcome is FileOutcome.Replaced or FileOutcome.Edited;
 }
 
@@ -84,7 +87,9 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             else if (plan.IsChain)
             {
                 work = WorkFiles.NewRun(_workspace.Base);
-                result = await RunChainAsync(plan, rel, work, ct);
+                bool merged = false;
+                result = await RunChainAsync(plan, rel, work, () => merged = true, ct);
+                if (result.Ok && plan.Loose.Any(c => c.Does)) result = await SubtitlesAsync(plan, result, merged);
             }
             else if (plan.Action == FileAction.InPlace) result = await EditInPlaceAsync(chain.Steps[0], plan, plan, rel, ct);
             else
@@ -102,7 +107,7 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             result = new FileResult(FileOutcome.Failed, ex.Message, plan.Path, plan.Size);
         }
         if (work != null) WorkFiles.DeleteRun(work);
-        if (result.Ok)
+        if (result.Ok && !plan.OnlyLoose)
             foreach (var s in chain.Steps) { ProbeCache.For(s.Task.Id).Forget(plan.Path); ProbeCache.For(s.Task.Id).Forget(plan.OutputPath); }
         report?.Row(result.Outcome switch
         {
@@ -113,6 +118,20 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             _ => "FAILED",
         }, rel, plan, result.Output, result.SizeAfter, result.Message);
         return result;
+    }
+
+    /// <summary>The loose subtitles' own files, now that the video is as it should be.</summary>
+    private async Task<FileResult> SubtitlesAsync(FilePlan plan, FileResult result, bool merged)
+    {
+        Progress?.Invoke(plan, "Subtitles", 100);
+        // Planned to go inside, but the video turned out not to need writing: they stay where they are, for the next time.
+        var changes = merged ? plan.Loose : [.. plan.Loose.Where(c => c.Action != LooseAction.Merge)];
+        var done = await Task.Run(() => LooseRunner.Apply(_workspace, changes, settings.KeepOriginals, DateTime.Now));
+        return result with
+        {
+            Outcome = plan.OnlyLoose && done is { Done: 0, Failed: > 0 } ? FileOutcome.Failed : result.Outcome,
+            Message = $"{result.Message} {done.Message}".Trim(), KeptRoot = result.KeptRoot ?? (done.Kept.Count > 0 ? _workspace.Base : null), KeptSubtitles = done.Kept,
+        };
     }
 
     private static bool Changed(FilePlan plan)
@@ -187,10 +206,13 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
     private sealed record Checked(string Message, double Duration);
 
     /// <summary>Runs a step's tools from <paramref name="plan"/>.Path into <paramref name="target"/>, then checks the result.</summary>
-    private async Task<(FileResult? Fail, Checked? Ok)> WriteAsync(ChainStep step, FilePlan plan, FilePlan row, string rel, string target, CancellationToken ct)
+    private async Task<(FileResult? Fail, Checked? Ok)> WriteAsync(ChainStep step, FilePlan plan, FilePlan row, string rel, string target, CancellationToken ct,
+        IReadOnlyList<LooseChange>? merge = null)
     {
         DeleteQuietly(target);
-        var toolSteps = step.Task.Steps(plan, step.Options, target);
+        merge ??= [];
+        int kept = plan.Info!.Subtitles.Count(s => !plan.Tracks.Any(c => c.Track.Id == s.Id && c.Action == TrackAction.Drop));
+        var toolSteps = LooseRunner.AddTo(step.Task.Steps(plan, step.Options, target), plan.Path, target, merge, kept);
         try
         {
             foreach (var tool in toolSteps)
@@ -219,7 +241,9 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
 
         Progress?.Invoke(row, "Checking", 100);
         var after = await step.Task.ProbeAsync(tools, target, ct);
-        var check = step.Task.Verify(plan, after);
+        if (LooseRunner.Without(after, merge) is not { } own)
+            return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: the loose subtitles aren't in it as they should be.", row.Path, row.Size), null);
+        var check = step.Task.Verify(plan, own);
         if (!check.Ok) return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: " + check.Message, row.Path, row.Size), null);
         return (null, new Checked(check.Message, after.DurationSeconds));
     }
@@ -242,7 +266,7 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
     /// passed its check, then it's replaced in one go (and kept, if that's the choice). Later steps are planned again on
     /// the real result of the step before. When nothing in the chain rewrites the file, the steps edit it in place.
     /// </summary>
-    private async Task<FileResult> RunChainAsync(FilePlan plan, string rel, string work, CancellationToken ct)
+    private async Task<FileResult> RunChainAsync(FilePlan plan, string rel, string work, Action merged, CancellationToken ct)
     {
         bool anyRewrite = plan.Stages.Any(s => s.Action == FileAction.Rewrite);
         if (anyRewrite && CheckRoom(plan, plan.OutputPath) is { } problem) return problem;
@@ -254,13 +278,31 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
         bool decodeAudio = false;
         double duration = plan.Info?.DurationSeconds ?? 0;
 
+        List<LooseChange> merge = [.. plan.Loose.Where(c => c.Action == LooseAction.Merge)];
+        if (merge.Any(c => new FileInfo(c.Subtitle.Path) is not { Exists: true } f || f.Length != c.Subtitle.Name.File.Size))
+            return new FileResult(FileOutcome.Failed, "A loose subtitle changed after it was analyzed. Analyze again.", plan.Path, plan.Size);
+        // They go in with the last step that writes the file, so the file isn't written once more for them.
+        int mergeAt = plan.Stages.ToList().FindLastIndex(s => s.Action == FileAction.Rewrite);
+        if (merge.Count > 0 && mergeAt < 0)
+        {
+            if (CheckRoom(plan, plan.OutputPath) is { } full) return full;
+            var copy = new FilePlan { Path = plan.Path, TaskId = chain.First.Id, Info = plan.StageSources[0], Action = FileAction.Rewrite, Why = "", OutputPath = plan.Path, Size = plan.Size, EstimatedSize = plan.Size };
+            var target = WorkFiles.For(work, chain.Steps.Count, Path.GetFileName(plan.Path));
+            var (fail, check) = await WriteAsync(chain.Steps[0], copy, plan, rel, target, ct, merge);
+            if (fail != null) return fail;
+            current = target;
+            copied = true;
+            duration = check!.Duration;
+            merged();
+        }
+
         for (int i = 0; i < chain.Steps.Count; i++)
         {
             var step = chain.Steps[i];
             var predicted = plan.Stages[i];
             var name = step.Task.Name;
             FilePlan p;
-            if (i == 0) p = predicted;
+            if (i == 0 && !copied) p = predicted;
             else if (!step.Task.Handles(Path.GetExtension(current))) p = predicted;
             else
             {
@@ -298,8 +340,9 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             else
             {
                 var target = WorkFiles.For(work, i, Path.GetFileName(p.OutputPath));
-                var (fail, check) = await WriteAsync(step, p, plan, rel, target, ct);
+                var (fail, check) = await WriteAsync(step, p, plan, rel, target, ct, i == mergeAt ? merge : null);
                 if (fail != null) return Partial(plan, fail, i, editedOriginal);
+                if (i == mergeAt && merge.Count > 0) merged();
                 if (copied) DeleteQuietly(current);
                 current = target;
                 copied = true;
@@ -457,6 +500,7 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
     private static void Options(StringBuilder sb, object options)
     {
         if (options is PlexCheckOptions p) sb.Append(p.ConvertVideo ? $"Plex Direct Play: video Plex can't play is converted to {VideoEncode.FormatName(p.VideoFormat)} (NVENC); check: video, audio" : "Plex Direct Play check: video, audio").Append(p.FlagImageSubtitles ? ", image subtitles" : "").AppendLine(p.FlagStyledSubtitles ? ", styled subtitles" : "");
+        if (options is PlexCheckOptions { LooseSubtitles: not LooseSubtitles.Leave } l) sb.Append("Loose subtitles: ").AppendLine($"{(l.LooseSubtitles == LooseSubtitles.Merge ? "always put inside the video" : "put inside when the video is written anyway, otherwise moved beside it")}; {Language.Labels(l.LooseLanguages)} kept, the rest removed");
         if (options is AudioOptions a) sb.Append("Mode: ").AppendLine(a.ModeName).Append("Copy tracks already in the target format: ").AppendLine(a.SkipCompatible ? "yes" : "no");
         if (options is CleanerOptions c) sb.Append("Keep audio in: ").AppendLine(Language.Labels(c.AudioLanguages)).Append("Keep subtitles in: ").AppendLine(Language.Labels(c.SubtitleLanguages)).Append("Keep original-language audio too: ").AppendLine(c.KeepOriginalAudio ? "yes" : "no")
             .Append("Cleaning: ").AppendLine(string.Join(", ", new[] { (c.RemoveOtherAudio, "remove other audio"), (c.RemoveOtherSubtitles, "remove other subtitles"), (c.TidyTrackNames, "track names"), (c.SetTitle, "title"), (c.RemoveTags, "tags") }.Select(x => x.Item2 + (x.Item1 ? "" : " (off)"))));

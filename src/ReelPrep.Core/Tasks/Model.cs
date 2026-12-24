@@ -1,4 +1,5 @@
 using ReelPrep.Core.Media;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tools;
 
 namespace ReelPrep.Core.Tasks;
@@ -104,6 +105,14 @@ public sealed class FilePlan
     public IReadOnlyList<string> StageNames { get; init; } = [];
     public bool IsChain => Stages.Count > 0;
 
+    /// <summary>The subtitle files lying beside the video, and what happens to each (Plex Direct Play only).</summary>
+    public IReadOnlyList<LooseSubtitle> LooseFiles { get; init; } = [];
+    public IReadOnlyList<LooseChange> Loose { get; init; } = [];
+    /// <summary>The video itself stays as it is: only subtitle files beside it are moved or removed.</summary>
+    public bool OnlyLoose => ChangesSomething && Action != FileAction.Rewrite && Loose.Any(c => c.Does) && !Stages.Any(s => s.ChangesSomething);
+    /// <summary>The video is written again just to put subtitles inside.</summary>
+    public bool RewriteForLoose => Action == FileAction.Rewrite && IsChain && !Stages.Any(s => s.Action == FileAction.Rewrite);
+
     public bool ChangesSomething => Action is FileAction.InPlace or FileAction.Rewrite;
 
     /// <summary>The list of changes, for the detail panel and the report.</summary>
@@ -114,6 +123,7 @@ public sealed class FilePlan
             for (int i = 0; i < Stages.Count; i++)
                 if (Stages[i].ChangesSomething)
                     foreach (var c in Stages[i].Changes()) yield return $"{StageNames[i]}: {c}";
+            foreach (var c in Loose.Where(c => c.Does || c.Action == LooseAction.Check)) yield return $"{c.Subtitle.Label}: {c.ActionText}{(c.Does ? $" ({c.Why})" : "")}";
             yield break;
         }
         if (NewTitle != null) yield return NewTitle.Length == 0 ? "Clear the title" : $"Title “{NewTitle}”";

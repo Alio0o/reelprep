@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using ReelPrep.Core.Media;
 using ReelPrep.Core.Scan;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 using ReelPrep.Core.Tools;
 
@@ -50,13 +51,14 @@ public static class Analyzer
         await Parallel.ForEachAsync(Enumerable.Range(0, scan.Files.Count), new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = ct }, async (i, token) =>
         {
             var f = scan.Files[i];
-            var plan = await chain.PlanFileAsync(f, tools, token);
+            var plan = await chain.PlanFileAsync(f, tools, token, scan.Subtitles.GetValueOrDefault(f.Path));
             plans[i] = plan;
             planned?.Invoke(plan);
             int d = Interlocked.Increment(ref done);
             progress?.Invoke(new AnalyzeProgress("Reading tracks", d, scan.Files.Count, f.Rel, null));
         });
         foreach (var s in chain.Steps) ProbeCache.For(s.Task.Id).Save();
+        SubtitleReader.Save();
         result.Plans.AddRange(plans.Select(p => p!));
         return result;
     }
@@ -95,14 +97,14 @@ public static class Analyzer
                 sources[i] = known.GetValueOrDefault(id) ?? ProbeCache.For(id).Peek(p.Path, p.Size, modified);
                 if (sources[i] == null) return null;
             }
-            if (to.IsSingle)
+            if (to.IsSingle && !to.TakesSubtitles(p.LooseFiles))
             {
                 var task = to.First;
                 result.Plans.Add(task.Handles(Path.GetExtension(p.Path))
                     ? task.Plan(sources[0]!, to.Steps[0].Options)
                     : TaskHelpers.NotHandled(p.Path, task.Id, $"{Path.GetExtension(p.Path).TrimStart('.').ToUpperInvariant()} files aren't handled by the {TaskChain.InProse(task.Name)}", p.Size));
             }
-            else result.Plans.Add(to.Plan(p.Path, p.Size, sources, null));
+            else result.Plans.Add(to.Plan(p.Path, p.Size, sources, null, p.LooseFiles));
         }
         return result;
     }
@@ -198,6 +200,7 @@ public sealed class ProbeCache
     public static void ForgetAll()
     {
         foreach (var c in Caches.Values) c._items.Clear();
+        SubtitleReader.ForgetAll();
         try
         {
             if (Directory.Exists(Dir))

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using ReelPrep.Core.Media;
 using ReelPrep.Core.Run;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 using ReelPrep.Core.Tools;
 
@@ -177,6 +178,10 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             if (Paths.FreeBytes(workspace.Base) is { } free && free < estimate + (64L << 20))
                 return Failed($"Not enough free space: about {Runner.Size(estimate)} is needed, {Runner.Size(free)} is free.");
 
+            var loose = o.LooseSubtitles ? await Task.Run(() => LoosePlanner.Make(plan.OutputPath, plan.Duration, LooseSubtitle.Read(LooseFinder.For(path)),
+                plan.Subtitles.Select(s => s.Track), LooseSubtitles.Tidy, o.SubtitleLanguages, merging: true), ct) : [];
+            plan.Merge = [.. loose.Where(c => c.Action == LooseAction.Merge)];
+
             var temp = WorkFiles.Partial(work, plan.OutputPath);
             bool card = encoder.UsesCard(o.Encoder);
             progress?.Invoke("Compressing", 0);
@@ -202,7 +207,9 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             ct.ThrowIfCancellationRequested();
             progress?.Invoke("Replacing", 100);
             var kept = await Task.Run(() => SafeReplace.Swap(workspace.Base, workspace.Resolve(path), temp, workspace.Resolve(plan.OutputPath), o.KeepOriginals, DateTime.Now, keepDates), CancellationToken.None);
-            return new FileResult(FileOutcome.Replaced, $"{Runner.Size(plan.Info.Size)} → {Runner.Size(size)}", plan.OutputPath, size, kept, kept == null ? null : workspace.Base);
+            var files = loose.Any(c => c.Does) ? await Task.Run(() => LooseRunner.Apply(workspace, loose, o.KeepOriginals, DateTime.Now), CancellationToken.None) : null;
+            return new FileResult(FileOutcome.Replaced, $"{Runner.Size(plan.Info.Size)} → {Runner.Size(size)}{(files is { Message.Length: > 0 } ? " · " + files.Message : "")}", plan.OutputPath, size, kept,
+                kept != null || files is { Kept.Count: > 0 } ? workspace.Base : null) { KeptSubtitles = files?.Kept ?? [] };
         }
         catch (OperationCanceledException) { return new FileResult(FileOutcome.Stopped, "Stopped. The original wasn't touched.", path, plan.Info.Size); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ProbeException or InvalidOperationException or System.ComponentModel.Win32Exception) { return Failed(ex.Message); }
@@ -280,6 +287,8 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
 
     internal static string? Check(CompressPlan plan, MediaInfo made)
     {
+        if (LooseRunner.Without(made, plan.Merge) is not { } own) return "the loose subtitles aren't in it as they should be.";
+        made = own;
         var v = made.Video.ToList();
         if (v.Count != 1 || Codecs.Key(v[0].Codec) != "hevc") return "the video isn't there.";
         if (v[0].Width != plan.Width || v[0].Height != plan.Height) return $"the picture is {v[0].Width}×{v[0].Height} instead of {plan.Width}×{plan.Height}.";

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ReelPrep.Core.Media;
 using ReelPrep.Core.Run;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 
 namespace ReelPrep.App.ViewModels;
@@ -133,7 +134,7 @@ public sealed partial class FolderRow : ResultRow
             }
             var parts = new List<string>();
             if (rewrite > 0) parts.Add($"{rewrite} to rewrite");
-            if (header > 0) parts.Add($"{header} header-only");
+            if (header > 0) parts.Add($"{header} quick");
             return parts.Count == 0 ? "Nothing to do" : string.Join(" · ", parts);
         }
     }
@@ -282,6 +283,7 @@ public sealed partial class FileRow : ResultRow
             if (!Plan.Stages[i].ChangesSomething && _overrides[i].Count == 0) continue;
             foreach (var t in Plan.Stages[i].Tracks) Tracks.Add(new TrackRow(Owner, this, t, i));
         }
+        foreach (var c in Plan.Loose) Tracks.Add(new LooseRow(Owner, this, c));
     }
 
     internal void SetStep(string text)
@@ -334,6 +336,7 @@ public sealed partial class FileRow : ResultRow
             parts.Add(a2 == a ? Format.Plural(a, "audio", "audio") : $"audio {a}→{a2}");
             if (s > 0 || s2 > 0) parts.Add(s2 == s ? Format.Plural(s, "sub") : $"subs {s}→{s2}");
             if (conv > 0) parts.Add($"{conv} to convert");
+            if (Plan.Loose.Count > 0) parts.Add(Format.Plural(Plan.Loose.Count, "loose sub"));
             return string.Join(" · ", parts);
         }
     }
@@ -369,8 +372,9 @@ public sealed partial class FileRow : ResultRow
     public override string DetailTitle => Name;
     public override string DetailPath => Plan.Path;
     public override string DetailWhy => ResultsViewModel.ActionName(Plan.Action) + ": " + Plan.Why
-        + (Plan.Action == FileAction.InPlace ? (Plan.IsChain ? ". Every step only edits the file's header — nothing is copied." : ". Only the file's header is rewritten — a few kilobytes, nothing is copied.") : "")
-        + (Plan.Action == FileAction.Rewrite ? (Plan.IsChain
+        + (Plan.OnlyLoose ? ". The video itself isn't touched; only the subtitle files beside it are." : Plan.RewriteForLoose ? ". The video is written again to put the subtitles inside; the picture and sound are copied as they are." : "")
+        + (Plan.Action == FileAction.InPlace && !Plan.OnlyLoose ? (Plan.IsChain ? ". Every step only edits the file's header — nothing is copied." : ". Only the file's header is rewritten — a few kilobytes, nothing is copied.") : "")
+        + (Plan.Action == FileAction.Rewrite && !Plan.RewriteForLoose ? (Plan.IsChain
             ? ". The steps work one after the other on a copy in ReelPrep's working folder; the original is replaced once, after the last step's result is checked."
             : ". A new file is made in ReelPrep's working folder, checked, then swapped in.") : "");
     public override IReadOnlyList<string> DetailChanges =>
@@ -436,6 +440,25 @@ public sealed partial class TrackRow : ResultRow
         a switch { TrackAction.Drop => "Remove this track", TrackAction.Convert => "Convert this track", _ => Change.Choices.Contains(TrackAction.Convert) ? "Copy it as it is" : "Keep this track" },
         a == Change.Action,
         new RelayCommand(() => File.SetOverride(Stage, Change.Track.Id, a)))).ToList();
+}
+
+/// <summary>A subtitle file beside the video, under the video's tracks.</summary>
+public sealed class LooseRow(ResultsViewModel owner, FileRow file, LooseChange change) : ResultRow(owner, file.Parent, change.Subtitle.Label)
+{
+    public override Avalonia.Thickness Indent => new(4 + file.Depth * 18 + 17, 0, 0, 0);
+    public override string SizeText => Format.Size(change.Subtitle.Name.File.Size);
+    public override string AfterText => "";
+    public override string TracksText => "Loose · " + (change.Code == "und" ? "language unknown" : Language.Label(change.Code)) + (change.Forced ? " · forced" : change.Sdh ? " · SDH" : "")
+        + (change.Subtitle.Facts is { Lines: > 0 } f ? $" · {f.Lines:N0} lines" : "");
+    public override string ActionText => change.ActionText;
+    public override string ActionClass => change.Action switch
+    {
+        LooseAction.Remove => "drop", LooseAction.Merge => "convert", LooseAction.Rename => "inplace", LooseAction.Check => "warn", _ => "quiet",
+    };
+    public override string DetailTitle => $"{Name}, beside {file.Name}";
+    public override string DetailPath => change.Subtitle.Path;
+    public override string DetailWhy => char.ToUpperInvariant(change.Why[0]) + change.Why[1..];
+    public override IReadOnlyList<string> DetailChanges => change.Action == LooseAction.Check ? ["Left alone. Open it next to the video to see whether it fits."] : [change.ActionText];
 }
 
 /// <summary>For a chain: the heading of one step under a file ("Step 2 · Light cleaner"), above that step's tracks.</summary>

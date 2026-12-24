@@ -115,6 +115,14 @@ public static partial class Language
         return new LanguageMatch("und", "Unknown", "no language tag, and the name doesn't say");
     }
 
+    /// <summary>The language a word in a file name stands for ("en", "eng", "English"), or null.</summary>
+    public static string? FromToken(string word)
+    {
+        foreach (var k in Known)
+            if (k.Codes.Contains(word) || k.Words.Contains(word)) return k.Code;
+        return null;
+    }
+
     public static bool Is(Track t, string code) => Identify(t).Code == code;
 
     /// <summary>The languages ReelPrep knows by name, English first and then A to Z: what can be picked to keep.</summary>

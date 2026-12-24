@@ -1,3 +1,5 @@
+using ReelPrep.Core.Subtitles;
+
 namespace ReelPrep.Core.Scan;
 
 public sealed record ScannedFile(string Path, string Rel, long Size, DateTime ModifiedUtc);
@@ -12,6 +14,10 @@ public sealed class ScanResult
     /// <summary>Folders the old PowerShell scripts made (skipped, but worth mentioning).</summary>
     public List<string> OldScriptFolders { get; } = [];
     public List<string> Errors { get; } = [];
+    /// <summary>Subtitle files beside the videos (or in their Subs folders), by the video they belong to.</summary>
+    public Dictionary<string, List<LooseFile>> Subtitles { get; set; } = [];
+    /// <summary>Subtitle files that belong to no video here.</summary>
+    public int UnmatchedSubtitles { get; set; }
 }
 
 /// <summary>Lists the video files under a folder (all levels), skipping ReelPrep's and the old scripts' working folders,
@@ -55,6 +61,8 @@ public static class Scanner
         var last = DateTime.MinValue;
         var stack = new Stack<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var subtitles = new Dictionary<string, ScannedFile>(StringComparer.OrdinalIgnoreCase);
+        var neighbours = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // videos that aren't asked for, but may own a subtitle
         if (only is not { Count: > 0 }) stack.Push(root);
         else
         {
@@ -72,7 +80,16 @@ public static class Scanner
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { result.Errors.Add($"{path}: {ex.Message}"); }
             }
-            folders = result.Files.Select(f => Path.GetDirectoryName(f.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            var dirs = result.Files.Select(f => Path.GetDirectoryName(f.Path)!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            folders = dirs.Count;
+            foreach (var dir in dirs)
+            {
+                var near = LooseFinder.Near(dir);
+                foreach (var s in near) subtitles[s.Path] = s;
+                if (near.Count == 0) continue;
+                try { neighbours.UnionWith(Directory.EnumerateFiles(dir).Where(f => VideoExtensions.Contains(Path.GetExtension(f)))); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
         var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System, RecurseSubdirectories = false };
         // Hidden folders are skipped (thumbnails, sync tools, our own .reelprep); hidden files are still looked at,
@@ -97,6 +114,7 @@ public static class Scanner
                     if (f.Name.EndsWith(Paths.PartialSuffix, StringComparison.OrdinalIgnoreCase)) { result.Partials.Add(f.FullName); continue; }
                     if (f.Name.StartsWith("._", StringComparison.Ordinal)) continue;
                     if (f.Name.EndsWith(Paths.OldSuffix, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (LooseFinder.Extensions.Contains(f.Extension)) subtitles[f.FullName] = new ScannedFile(f.FullName, Path.GetRelativePath(root, f.FullName), f.Length, f.LastWriteTimeUtc);
                     if (!VideoExtensions.Contains(f.Extension)) continue;
                     // The old scripts' temporary files.
                     if (f.Name.StartsWith('.') && (f.Name.EndsWith(".tmp.mkv", StringComparison.OrdinalIgnoreCase) || f.Name.EndsWith(".audio-converting.mkv", StringComparison.OrdinalIgnoreCase))) continue;
@@ -116,6 +134,11 @@ public static class Scanner
             }
         }
         result.Files.Sort((a, b) => Paths.Cmp.Compare(a.Rel, b.Rel));
+        if (subtitles.Count > 0)
+        {
+            neighbours.UnionWith(result.Files.Select(f => f.Path));
+            (result.Subtitles, result.UnmatchedSubtitles) = LooseFinder.Match(neighbours, subtitles.Values);
+        }
         progress?.Invoke(new ScanProgress(folders, result.Files.Count, bytes, "", true));
         return result;
     }

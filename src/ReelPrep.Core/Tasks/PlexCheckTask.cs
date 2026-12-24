@@ -1,4 +1,5 @@
 using ReelPrep.Core.Media;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tools;
 
 namespace ReelPrep.Core.Tasks;
@@ -29,6 +30,11 @@ public sealed class PlexCheckOptions
     public bool ConvertVideo { get; set; } = true;
     public VideoFormat VideoFormat { get; set; } = VideoFormat.H264;
     public PictureSubtitles PictureSubtitles { get; set; } = PictureSubtitles.NotDefault;
+    /// <summary>What happens to subtitle files beside a video.</summary>
+    public LooseSubtitles LooseSubtitles { get; set; } = LooseSubtitles.Tidy;
+    /// <summary>The languages of those to keep: the cleaner's subtitle languages.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> LooseLanguages { get; set; } = ["eng"];
 
     public PlexCheckOptions Clone() => (PlexCheckOptions)MemberwiseClone();
 }

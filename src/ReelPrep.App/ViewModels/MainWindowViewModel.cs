@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using ReelPrep.App.Services;
 using ReelPrep.Core;
 using ReelPrep.Core.Run;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 using ReelPrep.Core.Tools;
 
@@ -39,6 +40,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Cleaner = Settings.Cleaner.Clone();
         Audio = Settings.Audio.Clone();
         PlexCheck = Settings.PlexCheck.Clone();
+        PlexCheck.LooseLanguages = [.. Cleaner.SubtitleLanguages];
         Run = Settings.Run.Clone();
         LoadSteps();
         Folder = Settings.LastFolder ?? "";
@@ -417,6 +419,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
         set { PlexCheck.PictureSubtitles = (PictureSubtitles)Math.Clamp(value, 0, 3); OptionsChanged(); Notify(nameof(PictureSubtitleIndex), nameof(SubtitlesOn)); }
     }
 
+    public IReadOnlyList<string> LooseSubtitleModes { get; } =
+    [
+        "Leave them alone",
+        "Put them inside when the video is written again anyway, otherwise move them beside it",
+        "Always put them inside (writes the video again)",
+    ];
+
+    public int LooseSubtitleIndex
+    {
+        get => (int)PlexCheck.LooseSubtitles;
+        set { if (value < 0) return; PlexCheck.LooseSubtitles = (LooseSubtitles)Math.Clamp(value, 0, 2); OptionsChanged(); Notify(nameof(LooseSubtitleIndex), nameof(SubtitlesOn)); }
+    }
+
+    public string LooseSubtitlesNote => $"Subtitle files beside a video or in its Subs folder: one {SubtitleLanguagesText} subtitle is kept (the languages under Cleaner), other languages and duplicates are removed. "
+        + "One that may not belong to the video is left for you to check.";
+
     // ---------- option sections: Video, Audio, Subtitles, Cleaner (one open at a time) ----------
 
     /// <summary>"video", "audio", "subtitles", "cleaner", or null (all closed).</summary>
@@ -446,10 +464,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public bool SubtitlesOn
     {
-        get => PlexCheck.PictureSubtitles != PictureSubtitles.Leave;
+        get => PlexCheck.PictureSubtitles != PictureSubtitles.Leave || PlexCheck.LooseSubtitles != LooseSubtitles.Leave;
         set
         {
             if (value == SubtitlesOn) return;
+            PlexCheck.LooseSubtitles = value ? LooseSubtitles.Tidy : LooseSubtitles.Leave;
+            Notify(nameof(LooseSubtitleIndex));
             PictureSubtitleIndex = value ? (int)PictureSubtitles.NotDefault : (int)PictureSubtitles.Leave;
             if (value) OpenSection = "subtitles";
         }
@@ -469,13 +489,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         get
         {
-            var s = "Picture subtitles (PGS, VobSub): " + PlexCheck.PictureSubtitles switch
+            var s = "Picture subtitles: " + PlexCheck.PictureSubtitles switch
             {
                 PictureSubtitles.NotDefault => "kept, not on by default",
                 PictureSubtitles.RemoveIfText => "removed where there's a text one",
                 PictureSubtitles.Remove => "removed",
                 _ => "left as they are",
             };
+            s += " · loose files: " + PlexCheck.LooseSubtitles switch { LooseSubtitles.Tidy => "tidied", LooseSubtitles.Merge => "put inside", _ => "left alone" };
             var flags = new List<string>();
             if (FlagImageSubtitles) flags.Add("those on by default");
             if (FlagStyledSubtitles) flags.Add("styled ASS");
@@ -501,7 +522,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     private void NotifySections() => Notify(nameof(AudioOn), nameof(CleanerOn), nameof(SubtitlesOn), nameof(ConvertVideo),
-        nameof(VideoSummary), nameof(AudioSummary), nameof(SubtitlesSummary), nameof(CleanerSummary));
+        nameof(VideoSummary), nameof(AudioSummary), nameof(SubtitlesSummary), nameof(LooseSubtitlesNote), nameof(CleanerSummary));
 
     public IReadOnlyList<string> VideoFormats { get; } = ["H.264 (plays everywhere, browsers too)", "H.265 (smaller; some browsers transcode it)"];
 
@@ -519,6 +540,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void OptionsChanged()
     {
+        PlexCheck.LooseLanguages = [.. Cleaner.SubtitleLanguages];
         Settings.PlexCheck = PlexCheck.Clone();
         Settings.Cleaner = Cleaner.Clone();
         Settings.Audio = Audio.Clone();
@@ -853,6 +875,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 if (result.Ok) ok++;
                 else if (result.Outcome == FileOutcome.Stopped) stopped++;
                 else if (result.Outcome == FileOutcome.Failed) { failed++; Log($"Failed: {row.Name}: {result.Message}"); }
+                if (result.KeptSubtitles.Count > 0)
+                {
+                    keptRoot = result.KeptRoot;
+                    _runKept.AddRange(result.KeptSubtitles);
+                    _runKeptBytes += row.Plan.Loose.Where(c => c.Action is LooseAction.Remove or LooseAction.Merge).Sum(c => c.Subtitle.Name.File.Size);
+                }
                 if (result.KeptAt != null)
                 {
                     keptRoot = result.KeptRoot;
@@ -1051,7 +1079,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             if (Results == null) return "";
             var r = Results;
             var parts = new List<string>();
-            if (r.InPlaceCount > 0) parts.Add($"{r.InPlaceCount} header-only");
+            if (r.InPlaceCount > 0) parts.Add($"{r.InPlaceCount} quick {(r.InPlaceCount == 1 ? "edit" : "edits")}");
             if (r.RewriteCount > 0) parts.Add($"{r.RewriteCount} to rewrite");
             if (r.NoChangeCount > 0) parts.Add($"{r.NoChangeCount} already fine");
             if (r.SkippedCount > 0) parts.Add($"{r.SkippedCount} skipped");

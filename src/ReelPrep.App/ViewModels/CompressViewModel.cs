@@ -553,6 +553,7 @@ public sealed partial class CompressViewModel : ObservableObject
             _batch.AddRange(rows);
             // One setting for the whole batch, whatever is clicked meanwhile.
             var o = _o.Clone();
+            o.LooseSubtitles = _main.PlexCheck.LooseSubtitles != ReelPrep.Core.Subtitles.LooseSubtitles.Leave;
             var folder = Path.GetDirectoryName(rows[0].Path)!;
             using var report = new RunReport("Compress", folder, $"Preset: {o.Preset}{(o.Preset == CompressPreset.Custom ? $" {o.CustomKbps} kb/s" : "")}{Environment.NewLine}Speed: {o.Speed}{Environment.NewLine}Originals: {(o.KeepOriginals ? "kept until deleted" : "deleted once the new file is in place")}", DateTime.Now);
             var c = await ReadyAsync(report, ct);
@@ -595,6 +596,11 @@ public sealed partial class CompressViewModel : ObservableObject
                     r.After = Format.Size(result.SizeAfter);
                     r.State = "ok";
                     r.Status = $"Done: {100 - 100.0 * result.SizeAfter / plan.Info.Size:0}% smaller";
+                    if (result.KeptSubtitles.Count > 0)
+                    {
+                        _kept.AddRange(result.KeptSubtitles);
+                        if (result.KeptRoot is { } place && !_main.Settings.KeptRoots.Contains(place, StringComparer.OrdinalIgnoreCase)) { _main.Settings.KeptRoots.Add(place); Save(); }
+                    }
                     if (result.KeptAt is { } kept)
                     {
                         _kept.Add(kept);

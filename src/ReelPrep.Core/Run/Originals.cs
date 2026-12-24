@@ -132,7 +132,7 @@ public static class Originals
         }
         // An MP4 replaced by an MKV: the MKV takes the kept place too.
         var mkv = Path.ChangeExtension(target, ".mkv");
-        if (!mkv.Equals(target, StringComparison.OrdinalIgnoreCase) && File.Exists(mkv))
+        if (Scan.Scanner.VideoExtensions.Contains(Path.GetExtension(target)) && !mkv.Equals(target, StringComparison.OrdinalIgnoreCase) && File.Exists(mkv))
         {
             var aside = Destination(k.Root, mkv, now);
             Directory.CreateDirectory(Path.GetDirectoryName(aside)!);

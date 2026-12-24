@@ -144,6 +144,7 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--originals")
             return OriginalsMode.Run(Path.GetFullPath(args[1]), args[2..]);
         if (args.Length >= 2 && args[0] == "--assess") return AssessMode.Run(args[1..]);
+        if (args.Length >= 2 && args[0] == "--loose") return LooseMode.Print(args[1..]).GetAwaiter().GetResult();
         if (args.Length >= 3 && args[0] == "--versions") return VersionsMode.Run([.. args[1..].Select(Path.GetFullPath)]);
         if (args.Length >= 2 && args[0] == "--compress")
             return CompressMode.Run(Path.GetFullPath(args[1]), args[2..]);
@@ -181,6 +182,7 @@ internal static class Program
 
         Save(window, outDir, "20-home");
         if (Environment.GetEnvironmentVariable("REELPREP_COMPRESS_SHOTS") is { Length: > 0 } films) return CompressShots(window, vm, films, outDir);
+        if (Environment.GetEnvironmentVariable("REELPREP_LOOSE") is { Length: > 0 } loose) return LooseMode.Pictures(window, vm, loose, outDir, Save, Wait);
         if (Environment.GetEnvironmentVariable("REELPREP_LIBRARY") is { Length: > 0 } library) return LibraryShots.Run(window, vm, library, outDir, Save, Wait);
         if (Environment.GetEnvironmentVariable("REELPREP_BOTH") is { Length: > 0 } both) return BothMode.Run(window, vm, both, outDir, Save, Wait);
         if (Environment.GetEnvironmentVariable("REELPREP_COMPARE_SHOTS") is { Length: > 0 } versions) return VersionsShots(window, vm, versions, outDir);

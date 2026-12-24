@@ -15,6 +15,9 @@ public sealed class LibraryFile
     public Dictionary<CompressPreset, Trial>? Trials { get; set; }
     /// <summary>Sent to Compress or Plex Direct Play from here.</summary>
     public bool ToCompress { get; set; }
+    /// <summary>Loose subtitles that Plex Direct Play would put in, move or remove, and those to check by hand.</summary>
+    public int Loose { get; set; }
+    public int LooseToCheck { get; set; }
     public bool ToDirect { get; set; }
     /// <summary>The file isn't the one that was checked any more (it was compressed, or moved).</summary>
     public bool Changed { get; set; }

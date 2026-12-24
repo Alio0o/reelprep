@@ -7,6 +7,7 @@ using ReelPrep.Core.Compress;
 using ReelPrep.Core.Library;
 using ReelPrep.Core.Media;
 using ReelPrep.Core.Run;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 using ReelPrep.Core.Tools;
 using Avalonia.Threading;
@@ -41,7 +42,10 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
     public double Seconds { get; private set; }
     public Priority Priority { get; private set; }
     public int VideoCount { get; private set; }
-    private int _high, _medium, _low, _plex;
+    private int _high, _medium, _low, _plex, _loose;
+
+    /// <summary>Something for Plex Direct Play: it won't play directly, or it has loose subtitles to look after.</summary>
+    internal bool NeedsDirect => Facts!.PlexIssues.Count > 0 || File!.Loose + File.LooseToCheck > 0;
 
     internal void Sum()
     {
@@ -49,7 +53,8 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
         {
             (Size, Saves, Kbps, Seconds, Priority, VideoCount) = (a.Size, a.WorthIt ? a.Saves : 0, a.VideoKbps, a.Info.DurationSeconds, a.Priority, 1);
             (_high, _medium, _low) = (a.Priority == Priority.High ? 1 : 0, a.Priority == Priority.Medium ? 1 : 0, a.Priority == Priority.Low ? 1 : 0);
-            _plex = a.PlexIssues.Count > 0 ? 1 : 0;
+            _loose = File!.Loose;
+            _plex = NeedsDirect ? 1 : 0;
         }
         else
         {
@@ -60,6 +65,7 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
             Kbps = Seconds > 0 ? Children.Sum(c => c.Kbps * c.Seconds) / Seconds : 0;
             VideoCount = Children.Sum(c => c.VideoCount);
             (_high, _medium, _low, _plex) = (Children.Sum(c => c._high), Children.Sum(c => c._medium), Children.Sum(c => c._low), Children.Sum(c => c._plex));
+            _loose = Children.Sum(c => c._loose);
             Priority = Children.Count == 0 ? Priority.Unknown : Children.Min(c => c.Priority);
         }
         Refresh();
@@ -87,6 +93,8 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
                 if (File.ToDirect) parts.Add("Sent to Plex Direct Play");
                 parts.Add(a.Why);
                 if (a.PlexIssues.Count > 0) parts.Add("Plex: " + a.PlexIssues[0]);
+                if (File.Loose > 0) parts.Add(Format.Plural(File.Loose, "loose subtitle"));
+                if (File.LooseToCheck > 0) parts.Add(Format.Plural(File.LooseToCheck, "loose subtitle") + " to check");
                 return string.Join(" · ", parts);
             }
             var counts = new List<string>();
@@ -94,6 +102,7 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
             if (_medium > 0) counts.Add($"{_medium:N0} medium");
             if (_low > 0) counts.Add($"{_low:N0} low");
             if (_plex > 0) counts.Add($"{_plex:N0} for Plex Direct Play");
+            if (_loose > 0) counts.Add(Format.Plural(_loose, "loose subtitle"));
             return counts.Count == 0 ? "Already small" : string.Join(" · ", counts);
         }
     }
@@ -107,7 +116,7 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
     }
     internal List<LibraryRow> ToCompress() => [.. Candidates().Where(v => !v.File!.ToCompress)];
     /// <summary>Not the ones going to Compress: that makes them play directly as well, in the same go.</summary>
-    internal List<LibraryRow> ToDirect() => [.. Videos.Where(v => v.Facts!.PlexIssues.Count > 0 && v.File is { ToDirect: false, ToCompress: false })];
+    internal List<LibraryRow> ToDirect() => [.. Videos.Where(v => v.NeedsDirect && v.File is { ToDirect: false, ToCompress: false })];
 
     private int CompressCount => ToCompress().Count;
     public bool CanCompress => _high + _medium + _low > 0 && CompressCount > 0;
@@ -211,7 +220,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     private static bool Shown(string view, LibraryRow v) => view switch
     {
         "Worth" => v.Facts!.WorthIt, "High" => v.Priority == Priority.High, "Medium" => v.Priority == Priority.Medium, "Low" => v.Priority == Priority.Low,
-        "Leave" => v.Priority is Priority.Leave or Priority.Unknown, "Plex" => v.Facts!.PlexIssues.Count > 0, _ => true,
+        "Leave" => v.Priority is Priority.Leave or Priority.Unknown, "Plex" => v.NeedsDirect, _ => true,
     };
     private string Count(string label, string view) => $"{label} {(_root?.Videos.Count(v => Shown(view, v)) ?? 0):N0}";
     public string WorthText => Count("Worth compressing", "Worth");
@@ -354,10 +363,11 @@ public sealed partial class LibraryViewModel : ObservableObject
             });
         }, null, ct);
         var infos = result.Plans.Where(p => p.Info != null).Select(p => p.Info!).ToList();
+        var loose = result.Plans.Where(p => p.Loose.Count > 0).ToDictionary(p => p.Path, p => (Does: p.Loose.Count(c => c.Does), Check: p.Loose.Count(c => c.Action == LooseAction.Check)), StringComparer.OrdinalIgnoreCase);
         var report = new LibraryReport
         {
             Root = Folder, CheckedUtc = DateTime.UtcNow,
-            Files = [.. infos.Select(i => new LibraryFile { Path = i.Path, Size = i.Size, ModifiedUtc = i.ModifiedUtc })],
+            Files = [.. infos.Select(i => new LibraryFile { Path = i.Path, Size = i.Size, ModifiedUtc = i.ModifiedUtc, Loose = loose.GetValueOrDefault(i.Path).Does, LooseToCheck = loose.GetValueOrDefault(i.Path).Check })],
         };
         if ((_report ?? LibraryReport.Load(Folder)) is { } earlier) report.TakeOver(earlier);
         var compress = _main.Settings.CompressWaiting.Select(w => w.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);

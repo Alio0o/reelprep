@@ -1,4 +1,5 @@
 using ReelPrep.Core.Media;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 
 namespace ReelPrep.Core.Compress;
@@ -28,11 +29,14 @@ public sealed class CompressOptions
     public bool KeepOriginals { get; set; } = true;
     public List<string> AudioLanguages { get; set; } = ["eng"];
     public List<string> SubtitleLanguages { get; set; } = ["eng"];
+    /// <summary>Subtitle files beside the video go inside the new one, and extras are removed (the choice made in Plex Direct Play).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LooseSubtitles { get; set; }
 
     public CompressOptions Clone() => new()
     {
         Preset = Preset, CustomKbps = CustomKbps, Encoder = Encoder, TestQuality = TestQuality, Speed = Speed, TestFirstOnly = TestFirstOnly, KeepOriginals = KeepOriginals,
-        AudioLanguages = [.. AudioLanguages], SubtitleLanguages = [.. SubtitleLanguages],
+        AudioLanguages = [.. AudioLanguages], SubtitleLanguages = [.. SubtitleLanguages], LooseSubtitles = LooseSubtitles,
     };
 }
 
@@ -81,6 +85,8 @@ public sealed class CompressPlan
     public required int Height { get; init; }
     public required IReadOnlyList<AudioPlan> Audio { get; init; }
     public required IReadOnlyList<SubtitlePlan> Subtitles { get; init; }
+    /// <summary>Subtitle files to put inside; looked up when the file's turn comes.</summary>
+    public IReadOnlyList<LooseChange> Merge { get; set; } = [];
 
     /// <summary>Videos that one test can stand for: the same kind of picture.</summary>
     public string Kind => $"{Codecs.Key(Video.Codec)}/{Video.Width}x{Height * Video.Width / Math.Max(1, Width)}/{Width}/{Video.IsHdr}/{Interlaced}";

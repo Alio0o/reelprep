@@ -365,6 +365,11 @@
                                         <TextBlock Text="Picture subtitles" VerticalAlignment="Center" />
                                         <ComboBox ItemsSource="{Binding PictureSubtitleModes}" SelectedIndex="{Binding PictureSubtitleIndex}" MinWidth="420" />
                                     </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="Loose subtitle files" VerticalAlignment="Center" />
+                                        <ComboBox ItemsSource="{Binding LooseSubtitleModes}" SelectedIndex="{Binding LooseSubtitleIndex}" MinWidth="420" />
+                                    </StackPanel>
+                                    <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="{Binding LooseSubtitlesNote}" />
                                     <WrapPanel Orientation="Horizontal">
                                         <CheckBox Content="Flag picture subtitles that are on by default or forced" IsChecked="{Binding FlagImageSubtitles}" Margin="0,0,18,0"
                                                   ToolTip.Tip="Listed under “Won’t direct play”: a player may turn them on by itself, and then Plex burns them in." />
@@ -554,7 +559,7 @@
                         <!-- View chips -->
                         <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="2" Margin="0,0,0,6">
                             <ToggleButton Classes="chip" IsChecked="{Binding IsChanges}" Content="{Binding ChangesCount, StringFormat='Changes {0:N0}'}" />
-                            <ToggleButton Classes="chip" IsChecked="{Binding IsInPlace}" Content="{Binding InPlaceCount, StringFormat='Header-only {0:N0}'}"
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsInPlace}" Content="{Binding InPlaceCount, StringFormat='Quick edits {0:N0}'}"
                                           ToolTip.Tip="Only labels, title or tags change: edited in place, nothing copied" />
                             <ToggleButton Classes="chip" IsChecked="{Binding IsRewrite}" Content="{Binding RewriteCount, StringFormat='Rewrite {0:N0}'}"
                                           ToolTip.Tip="Tracks removed, audio converted or the format changes: a new file is written" />
@@ -563,6 +568,8 @@
                             <ToggleButton Classes="chip" IsChecked="{Binding IsProblems}" Content="{Binding ProblemsCount, StringFormat='Problems {0:N0}'}" />
                             <ToggleButton Classes="chip" IsChecked="{Binding IsWontDirectPlay}" Content="{Binding WontDirectPlayCount, StringFormat='Won’t direct play {0:N0}'}"
                                           IsVisible="{Binding HasWontDirectPlay}" ToolTip.Tip="Files Plex would still have to transcode after the run, and why" />
+                            <ToggleButton Classes="chip" IsChecked="{Binding IsCheckSubtitles}" Content="{Binding CheckSubtitlesCount, StringFormat='Subtitles to check {0:N0}'}"
+                                          IsVisible="{Binding HasCheckSubtitles}" ToolTip.Tip="Subtitle files that may not belong to their video. They are left alone." />
                             <ToggleButton Classes="chip" IsChecked="{Binding IsAll}" Content="{Binding AllCount, StringFormat='Everything {0:N0}'}" />
                             <Border Width="1" Height="18" Background="{DynamicResource RpBorder}" Margin="8,0" />
                             <Button Classes="link" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="0,0,10,0" />
@@ -676,6 +683,25 @@
                                                            Classes.act-inplace="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=inplace}"
                                                            Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}"
                                                            Classes.act-error="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=error}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                        <!-- A subtitle file beside the video -->
+                                        <DataTemplate DataType="vm:LooseRow">
+                                            <Grid  Height="26" Background="Transparent">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding NameColumn, Source={x:Static svc:ResultColumns.Current}}" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                <StackPanel Orientation="Horizontal" Margin="{Binding Indent}" Spacing="7" VerticalAlignment="Center">
+                                                    <Path Classes="icon dim" Data="{StaticResource IconCaptions}" Width="13" Height="13" />
+                                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="12" Classes="secondary" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Width="{Binding SizeShown, Source={x:Static svc:ResultColumns.Current}}" />
+                                                <TextBlock Grid.Column="2" Classes="cell secondary" FontSize="12" Width="{Binding AfterShown, Source={x:Static svc:ResultColumns.Current}}" TextAlignment="Right" Text="{Binding AfterText}" />
+                                                <TextBlock Grid.Column="3" Classes="cell muted" FontSize="12" Width="{Binding TracksShown, Source={x:Static svc:ResultColumns.Current}}" Text="{Binding TracksText}" />
+                                                <TextBlock Grid.Column="4" Classes="cell" FontSize="12" Text="{Binding ActionText}" Padding="10,0" ToolTip.Tip="{Binding ActionText}"
+                                                           Classes.act-drop="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=drop}"
+                                                           Classes.act-inplace="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=inplace}"
+                                                           Classes.act-quiet="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=quiet}"
+                                                           Classes.act-convert="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=convert}"
+                                                           Classes.act-rewrite="{Binding ActionClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=warn}" />
                                             </Grid>
                                         </DataTemplate>
                                         <!-- Track -->

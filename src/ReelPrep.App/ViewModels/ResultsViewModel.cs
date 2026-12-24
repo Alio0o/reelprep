@@ -2,11 +2,12 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ReelPrep.Core.Run;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
 
 namespace ReelPrep.App.ViewModels;
 
-public enum ResultFilter { Changes, InPlace, Rewrite, NoChange, Skipped, Problems, WontDirectPlay, All }
+public enum ResultFilter { Changes, InPlace, Rewrite, NoChange, Skipped, Problems, WontDirectPlay, CheckSubtitles, All }
 
 /// <summary>The analyzed folder as a tree (folders → files → tracks), filtered by the chips above it.</summary>
 public sealed partial class ResultsViewModel : ObservableObject
@@ -88,6 +89,7 @@ public sealed partial class ResultsViewModel : ObservableObject
         ResultFilter.Skipped => f.Plan.Action == FileAction.NotHandled,
         ResultFilter.Problems => f.Plan.Action == FileAction.Failed || f.Status is RowStatus.Failed,
         ResultFilter.WontDirectPlay => f.Plan.WontDirectPlay,
+        ResultFilter.CheckSubtitles => HasDoubt(f),
         _ => true,
     };
 
@@ -101,6 +103,10 @@ public sealed partial class ResultsViewModel : ObservableObject
     public int ProblemsCount => Count(f => f.Plan.Action == FileAction.Failed || f.Status == RowStatus.Failed);
     public int AllCount => Count(_ => true);
     public int WontDirectPlayCount => Count(f => f.Plan.WontDirectPlay);
+    private static bool HasDoubt(FileRow f) => f.Plan.Loose.Any(c => c.Action == LooseAction.Check);
+    public int CheckSubtitlesCount => Count(HasDoubt);
+    public bool HasCheckSubtitles => CheckSubtitlesCount > 0;
+    public bool IsCheckSubtitles { get => Filter == ResultFilter.CheckSubtitles; set { if (value) Filter = ResultFilter.CheckSubtitles; } }
     public bool HasWontDirectPlay => WontDirectPlayCount > 0;
     public bool IsWontDirectPlay { get => Filter == ResultFilter.WontDirectPlay; set { if (value) Filter = ResultFilter.WontDirectPlay; } }
 
@@ -114,7 +120,7 @@ public sealed partial class ResultsViewModel : ObservableObject
 
     partial void OnFilterChanged(ResultFilter value)
     {
-        foreach (var n in new[] { nameof(IsChanges), nameof(IsInPlace), nameof(IsRewrite), nameof(IsNoChange), nameof(IsSkipped), nameof(IsProblems), nameof(IsWontDirectPlay), nameof(IsAll) })
+        foreach (var n in new[] { nameof(IsChanges), nameof(IsInPlace), nameof(IsRewrite), nameof(IsNoChange), nameof(IsSkipped), nameof(IsProblems), nameof(IsWontDirectPlay), nameof(IsCheckSubtitles), nameof(IsAll) })
             OnPropertyChanged(n);
         Rebuild();
     }
@@ -229,7 +235,7 @@ public sealed partial class ResultsViewModel : ObservableObject
             f.Refresh();
             foreach (var t in f.Tracks) t.Refresh();
         }
-        foreach (var n in new[] { nameof(ChangesCount), nameof(InPlaceCount), nameof(RewriteCount), nameof(NoChangeCount), nameof(SkippedCount), nameof(ProblemsCount), nameof(AllCount) })
+        foreach (var n in new[] { nameof(ChangesCount), nameof(InPlaceCount), nameof(RewriteCount), nameof(NoChangeCount), nameof(SkippedCount), nameof(ProblemsCount), nameof(AllCount), nameof(CheckSubtitlesCount), nameof(HasCheckSubtitles) })
             OnPropertyChanged(n);
     }
 
@@ -246,7 +252,7 @@ public sealed partial class ResultsViewModel : ObservableObject
 
     public static string ActionName(FileAction a) => a switch
     {
-        FileAction.InPlace => "Header-only edit",
+        FileAction.InPlace => "Quick edit",
         FileAction.Rewrite => "Rewrite",
         FileAction.NoChange => "Already fine",
         FileAction.NotHandled => "Skipped",

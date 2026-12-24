@@ -2,6 +2,7 @@ using System.Text.Json;
 using ReelPrep.Core.Media;
 using ReelPrep.Core.Run;
 using ReelPrep.Core.Scan;
+using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tools;
 
 namespace ReelPrep.Core.Tasks;
@@ -52,9 +53,11 @@ public sealed class TaskChain
     // ---------- Analyze ----------
 
     /// <summary>Probes the file for every step (cached per task) and plans the chain. Reads only.</summary>
-    public async Task<FilePlan> PlanFileAsync(ScannedFile f, ToolSet tools, CancellationToken ct)
+    /// <param name="files">Subtitle files that belong to the video.</param>
+    public async Task<FilePlan> PlanFileAsync(ScannedFile f, ToolSet tools, CancellationToken ct, IReadOnlyList<LooseFile>? files = null)
     {
-        if (IsSingle)
+        var loose = files is { Count: > 0 } && Steps[0].Task is PlexCheckTask ? LooseSubtitle.Read(files) : [];
+        if (IsSingle && !TakesSubtitles(loose))
         {
             var task = First;
             if (!task.Handles(Path.GetExtension(f.Path)))
@@ -71,8 +74,11 @@ public sealed class TaskChain
             if (error != null) return TaskHelpers.Failed(f.Path, Id, error, f.Size);
             sources[i] = info;
         }
-        return Plan(f.Path, f.Size, sources, null);
+        return Plan(f.Path, f.Size, sources, null, loose);
     }
+
+    /// <summary>Loose subtitles are looked after with the Plex Direct Play step; such a file is planned as a chain, even of one.</summary>
+    internal bool TakesSubtitles(IReadOnlyList<LooseSubtitle> loose) => loose.Count > 0 && Steps[0].Task is PlexCheckTask;
 
     private static async Task<(MediaInfo? Info, string? Error)> ProbeCachedAsync(IMediaTask task, ToolSet tools, ScannedFile f, CancellationToken ct)
     {
@@ -92,7 +98,8 @@ public sealed class TaskChain
     /// Pure: plans every step. <paramref name="sources"/> holds each step's probe of the file as it is now;
     /// <paramref name="overrides"/> the user's track choices per step (by the track ids that step shows).
     /// </summary>
-    public FilePlan Plan(string path, long size, IReadOnlyList<MediaInfo?> sources, IReadOnlyList<IReadOnlyDictionary<int, TrackAction>?>? overrides)
+    public FilePlan Plan(string path, long size, IReadOnlyList<MediaInfo?> sources, IReadOnlyList<IReadOnlyDictionary<int, TrackAction>?>? overrides,
+        IReadOnlyList<LooseSubtitle>? loose = null)
     {
         var stages = new List<FilePlan>();
         var currentPath = path;
@@ -117,7 +124,7 @@ public sealed class TaskChain
             stages.Add(plan);
             if (plan.ChangesSomething) currentPath = plan.OutputPath;
         }
-        return Combine(path, size, sources, stages);
+        return Combine(path, size, sources, stages, loose ?? []);
     }
 
     /// <summary>Plans again with new track choices (no files read).</summary>
@@ -125,10 +132,10 @@ public sealed class TaskChain
     {
         if (!plan.IsChain)
             return plan.Info == null ? plan : First.Plan(plan.Info, Steps[0].Options, overrides is { Count: > 0 } && overrides[0] is { Count: > 0 } o ? o : null);
-        return Plan(plan.Path, plan.Size, plan.StageSources, overrides);
+        return Plan(plan.Path, plan.Size, plan.StageSources, overrides, plan.LooseFiles);
     }
 
-    private FilePlan Combine(string path, long size, IReadOnlyList<MediaInfo?> sources, List<FilePlan> stages)
+    private FilePlan Combine(string path, long size, IReadOnlyList<MediaInfo?> sources, List<FilePlan> stages, IReadOnlyList<LooseSubtitle> loose)
     {
         var info = sources.FirstOrDefault(s => s != null);
         var changing = stages.Select((s, i) => (s, i)).Where(x => x.s.ChangesSomething).ToList();
@@ -159,19 +166,35 @@ public sealed class TaskChain
         // The Plex check looks at the file as it will be once every step is done: audio the converter fixes, or
         // subtitles the cleaner removes, are no reason to flag it.
         var issues = new List<string>();
+        var output = last == null ? path : Path.Join(Path.GetDirectoryName(path), Path.GetFileName(last.OutputPath));
+        List<LooseChange> subtitles = [];
         if (Steps[0].Task is PlexCheckTask && Steps[0].Options is PlexCheckOptions pco && sources[0] is { } src && stages[0].Action is not (FileAction.Failed or FileAction.NotHandled))
         {
             var final = src;
             foreach (var s in stages) final = PlanEffects.Apply(final, s);
             issues = PlexRules.Issues(final, pco);
+            if (loose.Count > 0 && action is not (FileAction.Failed or FileAction.NotHandled))
+            {
+                List<LooseChange> Subtitles(bool merging) => LoosePlanner.Make(output, src.DurationSeconds, loose, final.Subtitles, pco.LooseSubtitles, pco.LooseLanguages, merging);
+                bool rewrite = action == FileAction.Rewrite;
+                // An AVI or the like isn't turned into another format just for a subtitle.
+                bool forThem = !rewrite && pco.LooseSubtitles == LooseSubtitles.Merge && (src.IsMatroska || PlexCheckTask.KeepsMp4(src));
+                subtitles = Subtitles(rewrite || forThem);
+                if (forThem && subtitles.Any(c => c.Action == LooseAction.Merge)) action = FileAction.Rewrite;
+                if (LoosePlanner.Describe(subtitles) is { Length: > 0 } what)
+                {
+                    why = action == FileAction.NoChange || changing.Count == 0 ? char.ToUpperInvariant(what[0]) + what[1..] : $"{why}; {what}";
+                    if (action == FileAction.NoChange) action = FileAction.InPlace;
+                }
+                if (subtitles.Count(c => c.Action == LooseAction.Check) is > 0 and var check) why += $"; {check} loose subtitle{(check == 1 ? "" : "s")} to check yourself";
+            }
         }
-        var output = last == null ? path : Path.Join(Path.GetDirectoryName(path), Path.GetFileName(last.OutputPath));
         return new FilePlan
         {
             Path = path, TaskId = Id, Info = info, Action = action, Why = why, OutputPath = output,
             Size = info?.Size ?? size, EstimatedSize = last?.EstimatedSize ?? info?.Size ?? size,
             Notes = [.. changing.SelectMany(x => x.s.Notes.Select(n => $"{Steps[x.i].Task.Name}: {n}")).Distinct(), .. OrderNotes(stages, output)],
-            PlexIssues = issues,
+            PlexIssues = issues, LooseFiles = loose, Loose = subtitles,
             Stages = stages, StageSources = sources.ToList(), StageNames = Steps.Select(s => s.Task.Name).ToList(),
         };
     }
