@@ -197,6 +197,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             }
 
             progress?.Invoke("Checking", 100);
+            if (await Layout.EnsureAsync(tools, temp, ct) is { } order) return Failed("The new file didn't pass the check, so the original was kept: " + order);
             // The poster inside the video. Losing it is no reason to throw a good conversion away, but it is said.
             var cover = await CoverArt.CopyAsync(tools, plan.Info, temp, work, ct);
             var made = await ProbeAsync(temp, ct);

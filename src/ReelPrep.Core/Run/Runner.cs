@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using ReelPrep.Core.Compress;
 using ReelPrep.Core.Media;
 using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
@@ -240,6 +241,8 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             return (new FileResult(FileOutcome.Failed, "The tool finished but wrote nothing.", row.Path, row.Size), null);
 
         Progress?.Invoke(row, "Checking", 100);
+        if (toolSteps.Any(t => t.Tool == ToolId.Ffmpeg) && await Layout.EnsureAsync(tools, target, ct) is { } order)
+            return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: " + order, row.Path, row.Size), null);
         var after = await step.Task.ProbeAsync(tools, target, ct);
         if (LooseRunner.Without(after, merge) is not { } own)
             return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: the loose subtitles aren't in it as they should be.", row.Path, row.Size), null);

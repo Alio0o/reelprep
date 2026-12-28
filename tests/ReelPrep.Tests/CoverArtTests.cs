@@ -65,20 +65,40 @@ public sealed class CoverArtTests(MediaFixture media)
         var r = await c.EncodeAsync(CompressPlan.Make(await c.ProbeAsync(film, default), o), new EncodeSetting(30), o, null, default);
         Assert.True(r.Outcome == FileOutcome.Replaced, r.Message);
         Assert.Single((await c.ProbeAsync(r.Output, default)).Subtitles);
-        var ahead = await SoundAhead(r.Output);
-        Assert.True(ahead < 2, $"The sound is written {ahead:0.0} seconds ahead of the picture.");
+        var ahead = await Layout.ApartAsync(media.Tools, r.Output, default);
+        Assert.True(ahead < 2, $"Sound and picture lie {ahead:0.0} seconds apart.");
     }
 
-    private async Task<double> SoundAhead(string file)
+    /// <summary>The last check before a file may replace anything: one that's out of order is put right, content untouched, and an orderly one is left alone.</summary>
+    [Fact]
+    public async Task A_file_out_of_order_is_put_right()
     {
-        var r = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffprobe), ["-v", "error", "-show_entries", "packet=codec_type,pts_time", "-of", "csv=p=0", file]);
-        double picture = 0, most = 0;
-        foreach (var f in r.Output.Split('\n').Select(l => l.Trim().Split(',')).Where(f => f.Length >= 2))
-        {
-            if (!double.TryParse(f[1], System.Globalization.CultureInfo.InvariantCulture, out var t)) continue;
-            if (f[0] == "video") picture = Math.Max(picture, t);
-            else if (f[0] == "audio") most = Math.Max(most, t - picture);
-        }
-        return most;
+        Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var dir = Directory.CreateDirectory(Path.Join(Path.GetDirectoryName(media.Source)!, "order")).FullName;
+        string P(string n) => Path.Join(dir, n);
+        async Task<string> Ffmpeg(params string[] a) { var r = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg), ["-v", "error", "-y", .. a]); Assert.True(r.Ok, r.Errors); return r.Output; }
+        Task<string> Content(string f) => Ffmpeg("-i", f, "-map", "0", "-c", "copy", "-bsf:v", "h264_mp4toannexb", "-f", "streamhash", "-");
+        File.WriteAllText(P("s.srt"), "1\n00:00:02,000 --> 00:00:03,000\nFirst\n\n2\n00:02:55,000 --> 00:02:56,000\nLast\n");
+        await Ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=180", "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", P("v.mkv"));
+        await Ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=180:a=0.2", "-i", P("s.srt"), "-map", "0", "-map", "1", "-c:a", "aac", "-c:s", "srt", P("rest.mkv"));
+        await Ffmpeg("-i", P("v.mkv"), "-i", P("rest.mkv"), "-map", "0", "-map", "1", "-c", "copy", P("bad.mkv"));
+        Assert.True(await Layout.ApartAsync(media.Tools, P("bad.mkv"), default) > Layout.TooFar);
+        var before = await Content(P("bad.mkv"));
+        Assert.Null(await Layout.EnsureAsync(media.Tools, P("bad.mkv"), default));
+        Assert.True(await Layout.ApartAsync(media.Tools, P("bad.mkv"), default) < 2);
+        Assert.Equal(before, await Content(P("bad.mkv")));
+        var written = File.GetLastWriteTimeUtc(P("bad.mkv"));
+        Assert.Null(await Layout.EnsureAsync(media.Tools, P("bad.mkv"), default));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(P("bad.mkv")));
+        // An unfinished file has another ending; the check must see it all the same.
+        await Ffmpeg("-i", P("v.mkv"), "-i", P("rest.mkv"), "-map", "0", "-map", "1", "-c", "copy", P("bad.mkv"));
+        File.Move(P("bad.mkv"), P("bad.mkv.reelprep-partial"));
+        Assert.Null(await Layout.EnsureAsync(media.Tools, P("bad.mkv.reelprep-partial"), default));
+        Assert.True(await Layout.ApartAsync(media.Tools, P("bad.mkv.reelprep-partial"), default) < 2);
+        File.Move(P("bad.mkv.reelprep-partial"), P("bad.mkv"));
+        // Sound that goes on after the last picture is no fault.
+        await Ffmpeg("-i", P("bad.mkv"), "-t", "60", "-map", "0:v", "-c", "copy", P("short.mkv"));
+        await Ffmpeg("-i", P("short.mkv"), "-i", P("rest.mkv"), "-map", "0:v", "-map", "1:a", "-c", "copy", P("longer.mkv"));
+        Assert.True(await Layout.ApartAsync(media.Tools, P("longer.mkv"), default) < Layout.TooFar);
     }
 }
