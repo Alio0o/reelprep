@@ -31,13 +31,16 @@ public static class CompressArgs
         return string.Join(",", f);
     }
 
+    /// <summary>Frames between the places a player can jump to: about 4 seconds. The usual 250 (10 seconds) makes jumping coarse; this costs a few percent.</summary>
+    private const string KeyframeEvery = "96";
+
     public static List<string> Encoder(EncodeSetting s, EncoderInfo enc, bool card)
     {
         List<string> a;
         if (card)
         {
             a = ["-c:v", "hevc_nvenc", "-preset", "p7", "-profile:v", "main10", "-tune", enc.BestTune ? "uhq" : "hq", "-multipass", "fullres", "-rc", "vbr",
-                 "-rc-lookahead", "32", "-g", "250"];
+                 "-rc-lookahead", "32", "-g", KeyframeEvery];
             // "uhq" turns the adaptive quantisation and B-frame references on by itself.
             if (!enc.BestTune) a.AddRange(["-spatial-aq", "1", "-temporal-aq", "1"]);
             if (s.Kbps is { } k) a.AddRange(["-b:v", $"{k}k", "-maxrate", $"{k * 4}k", "-bufsize", $"{k * 8}k"]);
@@ -45,7 +48,7 @@ public static class CompressArgs
         }
         else
         {
-            a = ["-c:v", "libx265", "-preset", "medium", "-profile:v", "main10", "-x265-params", "log-level=error"];
+            a = ["-c:v", "libx265", "-preset", "medium", "-profile:v", "main10", "-x265-params", "log-level=error:keyint=" + KeyframeEvery];
             if (s.Kbps is { } k) a.AddRange(["-b:v", $"{k}k", "-maxrate", $"{k * 4}k", "-bufsize", $"{k * 8}k"]);
             // x265's scale sits lower than the card's for the same quality.
             else a.AddRange(["-crf", N(Math.Max(0, s.Quality - 7))]);
@@ -91,8 +94,12 @@ public static class CompressArgs
     public static string JoinList(PartPlan parts, IReadOnlyList<string> files) => string.Concat(files.Select((f, i) =>
         $"file '{f}'\n" + (parts.EndOf(i) is { } end ? $"duration {Exact(end - parts.StartOf(i))}\n" : "")));
 
-    /// <summary>Puts the parts one after the other and adds the rest, without converting anything again.</summary>
-    public static List<string> Join(CompressPlan p, PartPlan parts, string list, string? rest, string target)
+    /// <summary>
+    /// Puts the parts one after the other and adds the rest, without converting anything again. Where no subtitle comes for
+    /// a while, ffmpeg writes the sound far ahead of the picture: put the result in order with <see cref="Layout"/>, or set
+    /// <paramref name="holdBack"/>, which makes ffmpeg wait but can keep much of the film in memory.
+    /// </summary>
+    public static List<string> Join(CompressPlan p, PartPlan parts, string list, string? rest, string target, bool holdBack)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-copyts",
             "-itsoffset", Exact(parts.First - parts.Origin), "-f", "concat", "-safe", "0", "-i", list };
@@ -101,7 +108,9 @@ public static class CompressArgs
         if (rest != null) a.AddRange(["-map", "1", "-map_chapters", "1"]);
         // No -map_metadata here, not even for the video: any of them stops ffmpeg copying the other tracks' languages and names.
         a.AddRange(["-c", "copy", "-metadata", $"title={TaskHelpers.CleanTitle(p.Info.Path)}", "-metadata:s:v:0", "title=Video",
-            "-disposition:v:0", p.Video.Default ? "default" : "0", "-max_muxing_queue_size", "9999", "-f", "matroska", target]);
+            "-disposition:v:0", p.Video.Default ? "default" : "0"]);
+        if (holdBack) a.AddRange(["-max_interleave_delta", "0"]);
+        a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
         return a;
     }
 

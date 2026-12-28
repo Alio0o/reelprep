@@ -1,0 +1,84 @@
+using ReelPrep.Core.Compress;
+using ReelPrep.Core.Media;
+using ReelPrep.Core.Run;
+using ReelPrep.Core.Tools;
+
+namespace ReelPrep.Tests;
+
+/// <summary>The poster stored inside a video is still there after compressing it.</summary>
+[Collection("media")]
+public sealed class CoverArtTests(MediaFixture media)
+{
+    [Theory]
+    [InlineData(".mkv", CompressSpeed.Normal)]
+    [InlineData(".mkv", CompressSpeed.Fastest)]
+    [InlineData(".mp4", CompressSpeed.Normal)]
+    public async Task Compress_keeps_the_cover(string ext, CompressSpeed speed)
+    {
+        Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var ffmpeg = media.Tools.PathOf(ToolId.Ffmpeg);
+        var dir = Directory.CreateDirectory(Path.Join(Path.GetDirectoryName(media.Source)!, $"cover{ext[1..]}{speed}")).FullName;
+        string jpg = Path.Join(dir, "poster.jpg"), film = Path.Join(dir, "Film" + ext);
+        async Task Ff(params string[] args) { var r = await ProcessRunner.RunAsync(ffmpeg, ["-v", "error", "-y", .. args]); Assert.True(r.Ok, r.Errors); }
+        await Ff("-f", "lavfi", "-i", "testsrc=s=300x400", "-frames:v", "1", jpg);
+        string[] source = ["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24:d=60", "-f", "lavfi", "-i", "sine=d=60"];
+        string[] codec = ["-c:v:0", "libx264", "-preset", "ultrafast", "-pix_fmt:v:0", "yuv420p", "-c:a", "aac"];
+        if (ext == ".mkv") await Ff([.. source, "-attach", jpg, "-metadata:s:t", "mimetype=image/jpeg", "-metadata:s:t", "filename=cover.jpg", .. codec, film]);
+        else await Ff([.. source, "-i", jpg, "-map", "0", "-map", "1", "-map", "2", .. codec, "-c:v:1", "copy", "-disposition:v:1", "attached_pic", film]);
+
+        var c = new Compressor(media.Tools, await EncoderCheck.DetectAsync(media.Tools, default));
+        var before = await c.ProbeAsync(film, default);
+        Assert.True(CoverArt.In(before));
+        var o = new CompressOptions { Speed = speed };
+        var r = await c.EncodeAsync(CompressPlan.Make(before, o), new EncodeSetting(35), o, null, default);
+        Assert.True(r.Outcome == FileOutcome.Replaced, r.Message);
+        Assert.DoesNotContain("cover", r.Message);
+
+        var after = await c.ProbeAsync(r.Output, default);
+        var picture = Assert.Single(after.Tracks, t => t.AttachedPicture);
+        Assert.Equal((300, 400, "cover.jpg", "image/jpeg"), (picture.Width, picture.Height, picture.AttachmentName, picture.AttachmentMime));
+        Assert.Single(after.Video);
+        // The same picture, byte for byte.
+        var saved = Path.Join(dir, "saved.jpg");
+        await Ff("-i", r.Output, "-map", $"0:{picture.Id}", "-c", "copy", "-frames:v", "1", "-f", "image2", saved);
+        Assert.Equal(File.ReadAllBytes(jpg), File.ReadAllBytes(saved));
+    }
+
+    /// <summary>
+    /// Sound and picture must lie side by side in the file, also where no subtitle comes for a long time. When the sound is
+    /// written far ahead, a player that jumps there shows the picture racing to catch up.
+    /// </summary>
+    [Theory]
+    [InlineData(CompressSpeed.Normal)]
+    [InlineData(CompressSpeed.Fastest)]
+    public async Task Sound_stays_beside_the_picture(CompressSpeed speed)
+    {
+        Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var dir = Directory.CreateDirectory(Path.Join(Path.GetDirectoryName(media.Source)!, "side" + speed)).FullName;
+        string srt = Path.Join(dir, "s.srt"), film = Path.Join(dir, "Film.mkv");
+        File.WriteAllText(srt, "1\n00:00:02,000 --> 00:00:03,000\nFirst\n\n2\n00:02:55,000 --> 00:02:56,000\nLast\n");
+        var made = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg), ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=180,noise=alls=30:allf=t", "-f", "lavfi", "-i", "anoisesrc=d=180:a=0.2", "-i", srt,
+            "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-c:a", "aac", "-c:s", "srt", "-metadata:s:s", "language=eng", "-metadata:s:a", "language=eng", film]);
+        Assert.True(made.Ok, made.Errors);
+        var c = new Compressor(media.Tools, await EncoderCheck.DetectAsync(media.Tools, default));
+        var o = new CompressOptions { Speed = speed };
+        var r = await c.EncodeAsync(CompressPlan.Make(await c.ProbeAsync(film, default), o), new EncodeSetting(30), o, null, default);
+        Assert.True(r.Outcome == FileOutcome.Replaced, r.Message);
+        Assert.Single((await c.ProbeAsync(r.Output, default)).Subtitles);
+        var ahead = await SoundAhead(r.Output);
+        Assert.True(ahead < 2, $"The sound is written {ahead:0.0} seconds ahead of the picture.");
+    }
+
+    private async Task<double> SoundAhead(string file)
+    {
+        var r = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffprobe), ["-v", "error", "-show_entries", "packet=codec_type,pts_time", "-of", "csv=p=0", file]);
+        double picture = 0, most = 0;
+        foreach (var f in r.Output.Split('\n').Select(l => l.Trim().Split(',')).Where(f => f.Length >= 2))
+        {
+            if (!double.TryParse(f[1], System.Globalization.CultureInfo.InvariantCulture, out var t)) continue;
+            if (f[0] == "video") picture = Math.Max(picture, t);
+            else if (f[0] == "audio") most = Math.Max(most, t - picture);
+        }
+        return most;
+    }
+}

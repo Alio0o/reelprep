@@ -197,7 +197,11 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             }
 
             progress?.Invoke("Checking", 100);
-            if (Check(plan, await ProbeAsync(temp, ct)) is { } problem) return Failed("The new file didn't pass the check, so the original was kept: " + problem);
+            // The poster inside the video. Losing it is no reason to throw a good conversion away, but it is said.
+            var cover = await CoverArt.CopyAsync(tools, plan.Info, temp, work, ct);
+            var made = await ProbeAsync(temp, ct);
+            if (cover == null && made.Tracks.Count(t => t.AttachedPicture) != plan.Info.Tracks.Count(t => t.AttachedPicture)) cover = "it isn't in the new file";
+            if (Check(plan, made) is { } problem) return Failed("The new file didn't pass the check, so the original was kept: " + problem);
             // Read it through: a file that replaces a film must be readable to its last second.
             var read = await ProcessRunner.RunAsync(Ffmpeg, ["-v", "error", "-nostdin", "-i", temp, "-map", "0:v", "-map", "0:a?", "-c", "copy", "-f", "null", "-"], ct: ct);
             if (!read.Ok || read.Errors.Length > 0) return Failed("Reading the new file through found a problem, so the original was kept: " + LastLines(read));
@@ -208,7 +212,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             progress?.Invoke("Replacing", 100);
             var kept = await Task.Run(() => SafeReplace.Swap(workspace.Base, workspace.Resolve(path), temp, workspace.Resolve(plan.OutputPath), o.KeepOriginals, DateTime.Now, keepDates), CancellationToken.None);
             var files = loose.Any(c => c.Does) ? await Task.Run(() => LooseRunner.Apply(workspace, loose, o.KeepOriginals, DateTime.Now), CancellationToken.None) : null;
-            return new FileResult(FileOutcome.Replaced, $"{Runner.Size(plan.Info.Size)} → {Runner.Size(size)}{(files is { Message.Length: > 0 } ? " · " + files.Message : "")}", plan.OutputPath, size, kept,
+            return new FileResult(FileOutcome.Replaced, $"{Runner.Size(plan.Info.Size)} → {Runner.Size(size)}{(files is { Message.Length: > 0 } ? " · " + files.Message : "")}{(cover != null ? $" · the cover picture wasn't kept: {cover}" : "")}", plan.OutputPath, size, kept,
                 kept != null || files is { Kept.Count: > 0 } ? workspace.Base : null) { KeptSubtitles = files?.Kept ?? [] };
         }
         catch (OperationCanceledException) { return new FileResult(FileOutcome.Stopped, "Stopped. The original wasn't touched.", path, plan.Info.Size); }
@@ -232,7 +236,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
         var dir = NewWorkDir();
         try
         {
-            if (Paths.FreeBytes(dir) is { } free && free < estimate + (1L << 30)) { Note($"not enough free space for the parts in {dir}"); return false; }
+            if (Paths.FreeBytes(dir) is { } free && free < 3 * estimate + (1L << 30)) { Note($"not enough free space for the parts in {dir}"); return false; }
             if (await Parts.FindAsync(ffprobe, plan, count, ct) is not { } parts) { Note("no safe places to divide it were found"); return false; }
 
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -273,8 +277,11 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             progress?.Invoke("Joining", 98);
             var list = Path.Join(dir, "parts.txt");
             await File.WriteAllTextAsync(list, CompressArgs.JoinList(parts, files), ct);
-            await Run(CompressArgs.Join(plan, parts, list, rest, temp));
+            bool order = tools.Has(ToolId.Mkvmerge);
+            var joined = order ? Path.Join(dir, "joined.mkv") : temp;
+            await Run(CompressArgs.Join(plan, parts, list, rest, joined, holdBack: !order));
             ct.ThrowIfCancellationRequested();
+            if (order && problem == null) problem = await Layout.RewriteAsync(tools, joined, temp, ct);
             problem ??= await Parts.CheckJoinsAsync(ffprobe, plan, parts, temp, ct);
             if (problem == null) return true;
             Note(problem);
