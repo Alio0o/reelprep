@@ -367,7 +367,9 @@ public sealed partial class LightCleanerTask : IMediaTask
             var spec = c.Track.Type switch { TrackType.Audio => "a", TrackType.Subtitle => "s", _ => null };
             if (spec != null) a.AddRange(["-map", $"-0:{spec}:{c.Track.TypeIndex}"]);
         }
-        a.AddRange(["-map_chapters", "0", "-c", "copy"]);
+        // -copyinkf: without it ffmpeg leaves out every picture before the first one marked as a place to jump to,
+        // and the whole picture track when none is marked.
+        a.AddRange(["-map_chapters", "0", "-c", "copy", "-copyinkf:v"]);
         if (plan.RemoveTags) a.AddRange(["-map_metadata:g", "-1"]); // the file's own tags; track languages stay
         var title = plan.NewTitle ?? info.Title;
         if (!string.IsNullOrEmpty(title)) a.AddRange(["-metadata", "title=" + title]);

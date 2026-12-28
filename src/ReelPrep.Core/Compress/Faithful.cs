@@ -23,6 +23,8 @@ public static class Faithful
         var read = await Task.WhenAll(ReadAsync(ffprobe, original, ct), ReadAsync(ffprobe, made, ct));
         var (from, to) = (read[0], read[1]);
         if (to.Video < 0) return "it has no picture.";
+        if (from.Empty(video)) return "the original has no picture in it, so there's nothing to compare with.";
+        if (to.Empty(to.Video)) return "it has no picture.";
         if (to.Audio.Count < audio.Count) return "a sound track is missing.";
         if (Picture(from.Of(video, from.Origin), to.Of(to.Video, 0)) is { } p) return p;
         if (Jumps(from.JumpsOf(video, from.Origin), to.JumpsOf(to.Video, 0), newPicture) is { } j) return j;
@@ -76,6 +78,9 @@ public static class Faithful
 
     private sealed record Times(double Origin, int Video, List<int> Audio, Dictionary<int, List<double>> Tracks, HashSet<int> Unclear, Dictionary<int, List<double>> Keys, double Apart)
     {
+        /// <summary>A track with nothing in it at all, not even packets without a time.</summary>
+        public bool Empty(int track) => !Tracks.ContainsKey(track) && !Unclear.Contains(track);
+
         public List<double> JumpsOf(int track, double origin) =>
             Keys.TryGetValue(track, out var k) ? [.. k.Select(x => x - origin).Order()] : [];
 

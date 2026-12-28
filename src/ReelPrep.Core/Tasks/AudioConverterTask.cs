@@ -173,7 +173,9 @@ public sealed partial class AudioConverterTask : IMediaTask
                 ProgressKind.None, Leftovers: [file]));
             a.AddRange(["-map", $"-0:{track.Id}"]);
         }
-        a.AddRange(["-map_metadata", "0", "-map_chapters", "0", "-c", "copy"]);
+        // -copyinkf: without it ffmpeg leaves out every picture before the first one marked as a place to jump to,
+        // and the whole picture track when none is marked.
+        a.AddRange(["-map_metadata", "0", "-map_chapters", "0", "-c", "copy", "-copyinkf:v"]);
         foreach (var c in plan.Tracks.Where(c => c.Track.Type == TrackType.Audio && c.Action == TrackAction.Convert))
         {
             int i = c.Track.TypeIndex;

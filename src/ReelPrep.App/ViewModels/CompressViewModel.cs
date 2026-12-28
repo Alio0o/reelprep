@@ -159,21 +159,26 @@ public sealed partial class CompressViewModel : ObservableObject
         set { if (_o.TestFirstOnly == value) return; _o.TestFirstOnly = value; OnPropertyChanged(); SettingsChanged(); }
     }
 
-    /// <summary>0: fast, 1: smallest file.</summary>
+    private static readonly CompressSpeed[] Speeds = [CompressSpeed.Fast, CompressSpeed.Medium, CompressSpeed.Slow];
+
+    /// <summary>Each speed with the effort level (p1 to p7) that is really passed to an NVIDIA card.</summary>
+    public IReadOnlyList<string> SpeedNames { get; } = [.. Speeds.Select(s => $"{s} ({CompressArgs.CardEffort(s, bestTune: true).Level})")];
+
+    /// <summary>The place in <see cref="SpeedNames"/>.</summary>
     public int SpeedIndex
     {
-        get => _o.Speed == CompressSpeed.Smallest ? 1 : 0;
+        get => Math.Max(0, Array.IndexOf(Speeds, _o.Speed)); // the older "Fastest" is Fast
         set
         {
             if (value < 0 || value == SpeedIndex) return;
-            _o.Speed = value == 1 ? CompressSpeed.Smallest : CompressSpeed.Fast;
+            _o.Speed = Speeds[value];
             OnPropertyChanged();
             ShowEncoder();
             SettingsChanged();
         }
     }
-    /// <summary>The processor already uses all of its cores for one film.</summary>
-    public bool CanPickSpeed => _encoder?.UsesCard(_o.Encoder) ?? _o.Encoder != EncoderChoice.Processor;
+    /// <summary>The levels are an NVIDIA card's own, and only cards with the "ultra high quality" mode gain from a lighter one.</summary>
+    public bool CanPickSpeed => _encoder is { } e ? e.UsesCard(_o.Encoder) && e.BestTune : _o.Encoder != EncoderChoice.Processor;
 
     public bool KeepOriginals
     {
@@ -287,9 +292,14 @@ public sealed partial class CompressViewModel : ObservableObject
     private void ShowEncoder()
     {
         if (_encoder == null) return;
-        EncoderText = _encoder.Describe(_o.Encoder) + (!_encoder.UsesCard(_o.Encoder) ? "" : _o.Speed == CompressSpeed.Smallest
-            ? " · Smallest file: about 5% smaller, but takes about two and a half times as long."
-            : " · Fast: the quickest way to the same quality.");
+        EncoderText = _encoder.Describe(_o.Encoder) + (!_encoder.UsesCard(_o.Encoder) ? ""
+            : !_encoder.BestTune ? $" · Uses level {CompressArgs.CardEffort(_o.Speed, false).Level}, the best one for this card."
+            : _o.Speed switch
+            {
+                CompressSpeed.Slow => " · Slow: same quality, about 5% smaller than Fast, takes about twice as long.",
+                CompressSpeed.Medium => " · Medium: same quality, about 2% smaller than Fast, takes nearly twice as long.",
+                _ => " · Fast: same quality, about 5% bigger than Slow, in about half the time.",
+            });
         OnPropertyChanged(nameof(CanPickSpeed));
         HasCard = _encoder.GraphicsCard;
     }

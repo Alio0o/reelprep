@@ -10,9 +10,9 @@ namespace ReelPrep.Tests;
 public sealed class CoverArtTests(MediaFixture media)
 {
     [Theory]
-    [InlineData(".mkv", CompressSpeed.Smallest)]
+    [InlineData(".mkv", CompressSpeed.Slow)]
     [InlineData(".mkv", CompressSpeed.Fast)]
-    [InlineData(".mp4", CompressSpeed.Smallest)]
+    [InlineData(".mp4", CompressSpeed.Slow)]
     public async Task Compress_keeps_the_cover(string ext, CompressSpeed speed)
     {
         Assert.True(media.Missing == null, "Needs " + media.Missing);
@@ -49,7 +49,7 @@ public sealed class CoverArtTests(MediaFixture media)
     /// written far ahead, a player that jumps there shows the picture racing to catch up.
     /// </summary>
     [Theory]
-    [InlineData(CompressSpeed.Smallest)]
+    [InlineData(CompressSpeed.Slow)]
     [InlineData(CompressSpeed.Fast)]
     public async Task Sound_stays_beside_the_picture(CompressSpeed speed)
     {

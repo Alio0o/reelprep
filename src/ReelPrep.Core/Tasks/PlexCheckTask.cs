@@ -227,7 +227,9 @@ public sealed class PlexCheckTask : IMediaTask
         if (!info.IsMatroska && !mp4) a.AddRange(["-map", "-0:t?"]); // AVI/TS "attachments" aren't real ones
         foreach (var c in plan.Tracks.Where(c => c.Track.Type == TrackType.Subtitle && c.Action == TrackAction.Drop))
             a.AddRange(["-map", $"-0:{c.Track.Id}"]);
-        a.AddRange(["-map_metadata", "0", "-map_chapters", "0", "-c", "copy"]);
+        // -copyinkf: without it ffmpeg leaves out every picture before the first one marked as a place to jump to,
+        // and the whole picture track when none is marked.
+        a.AddRange(["-map_metadata", "0", "-map_chapters", "0", "-c", "copy", "-copyinkf:v"]);
         var gpu = new List<string>(a);
         var cpu = new List<string>(a);
         foreach (var c in plan.Tracks.Where(c => c.Track.Type == TrackType.Video && c.Action == TrackAction.Convert))

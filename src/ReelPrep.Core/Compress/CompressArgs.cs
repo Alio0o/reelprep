@@ -34,15 +34,23 @@ public static class CompressArgs
     /// <summary>Frames between the places a player can jump to: about 2 seconds, so a jump lands within a second. The usual 250 (10 seconds) makes jumping coarse; this costs about 3 percent.</summary>
     internal const int KeyframeEvery = 48;
 
+    /// <summary>NVIDIA's effort level for a speed, and whether it looks at each picture twice. The screen shows this same value.
+    /// Measured at the same score, against p7 twice: p4 2.2 times as fast and 5 % bigger, p5 1.2 times and 3 %, p6 1.1 times and 2 %.
+    /// Without the "uhq" tune a lighter level costs far more size (22 % for p4), so such cards always use p7.</summary>
+    public static (string Level, bool Twice) CardEffort(CompressSpeed speed, bool bestTune) => !bestTune ? ("p7", true) : speed switch
+    {
+        CompressSpeed.Slow => ("p7", true),
+        CompressSpeed.Medium => ("p5", false),
+        _ => ("p4", false),
+    };
+
     public static List<string> Encoder(EncodeSetting s, EncoderInfo enc, bool card, CompressSpeed speed = CompressSpeed.Fast)
     {
         List<string> a;
         if (card)
         {
-            // Measured: with "uhq", p4 in one pass is about 2.5 times as fast as p7 in two, for about 5 % more size at the same score.
-            // Without "uhq" the lighter preset costs far more size, so there it stays p7.
-            bool fast = speed != CompressSpeed.Smallest && enc.BestTune;
-            a = ["-c:v", "hevc_nvenc", "-preset", fast ? "p4" : "p7", "-profile:v", "main10", "-tune", enc.BestTune ? "uhq" : "hq", "-multipass", fast ? "disabled" : "fullres", "-rc", "vbr",
+            var (level, twice) = CardEffort(speed, enc.BestTune);
+            a = ["-c:v", "hevc_nvenc", "-preset", level, "-profile:v", "main10", "-tune", enc.BestTune ? "uhq" : "hq", "-multipass", twice ? "fullres" : "disabled", "-rc", "vbr",
                  "-rc-lookahead", "32", "-g", $"{KeyframeEvery}"];
             // "uhq" turns the adaptive quantisation and B-frame references on by itself.
             if (!enc.BestTune) a.AddRange(["-spatial-aq", "1", "-temporal-aq", "1"]);

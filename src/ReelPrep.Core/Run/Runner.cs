@@ -248,14 +248,15 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: the loose subtitles aren't in it as they should be.", row.Path, row.Size), null);
         var check = step.Task.Verify(plan, own);
         if (!check.Ok) return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: " + check.Message, row.Path, row.Size), null);
-        if (toolSteps.Any(t => t.Tool == ToolId.Ffmpeg) && plan.Info.Video.FirstOrDefault(v => !v.AttachedPicture) is { } picture)
+        if (plan.Info.Video.FirstOrDefault(v => !v.AttachedPicture) is { } picture)
         {
+            bool ffmpeg = toolSteps.Any(t => t.Tool == ToolId.Ffmpeg);
             var sound = plan.Info.Audio.Where(a => !plan.Tracks.Any(c => c.Track.Id == a.Id && c.Action == TrackAction.Drop)).Select(a => a.Id).ToList();
             bool newPicture = plan.Tracks.Any(c => c.Track.Id == picture.Id && c.Action == TrackAction.Convert);
-            if (await Faithful.CompareAsync(tools, plan.Path, picture.Id, sound, target, ct, newPicture) is { } different)
+            if (ffmpeg && await Faithful.CompareAsync(tools, plan.Path, picture.Id, sound, target, ct, newPicture) is { } different)
                 return (new FileResult(FileOutcome.Failed, "The new file isn't like the original, so the original was kept: " + different, row.Path, row.Size), null);
-            // A copied picture keeps the original's jump points, however far apart those are.
-            if (await JumpTest.RunAsync(tools, plan.Path, picture, sound.Count > 0 ? sound[0] : null, target, plan.Info.DurationSeconds, newPicture ? Faithful.Gap : double.MaxValue, ct) is { } jump)
+            // A copied picture keeps the original's jump points, however far apart those are. mkvmerge only copies: a few places will do.
+            if (await JumpTest.RunAsync(tools, plan.Path, picture, sound.Count > 0 ? sound[0] : null, target, plan.Info.DurationSeconds, newPicture ? Faithful.Gap : double.MaxValue, ct, jumps: ffmpeg ? 24 : 6) is { } jump)
                 return (new FileResult(FileOutcome.Failed, "Jumping around in the new file went wrong, so the original was kept: " + jump, row.Path, row.Size), null);
         }
         return (null, new Checked(check.Message, after.DurationSeconds));

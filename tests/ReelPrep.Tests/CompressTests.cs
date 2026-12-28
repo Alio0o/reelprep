@@ -159,12 +159,29 @@ public class CompressPlanTests
     public void Speed_changes_the_effort_not_the_jump_points()
     {
         var fast = CompressArgs.Encoder(new(30), Card, true, CompressSpeed.Fast);
-        var small = CompressArgs.Encoder(new(30), Card, true, CompressSpeed.Smallest);
-        Assert.Contains("p7", small);
-        Assert.Contains("p4", fast);
-        Assert.Equal("48", fast[fast.IndexOf("-g") + 1]);
-        Assert.Equal("48", small[small.IndexOf("-g") + 1]);
+        foreach (var (speed, level, passes) in new[] { (CompressSpeed.Fast, "p4", "disabled"), (CompressSpeed.Medium, "p5", "disabled"), (CompressSpeed.Slow, "p7", "fullres") })
+        {
+            var a = CompressArgs.Encoder(new(30), Card, true, speed);
+            Assert.Equal((level, passes, "uhq", "48"), (a[a.IndexOf("-preset") + 1], a[a.IndexOf("-multipass") + 1], a[a.IndexOf("-tune") + 1], a[a.IndexOf("-g") + 1]));
+            // A card without the best mode always works at p7, and the processor has no such levels.
+            Assert.Contains("p7", CompressArgs.Encoder(new(30), Card with { BestTune = false }, true, speed));
+            Assert.Contains("medium", CompressArgs.Encoder(new(30), Card, false, speed));
+        }
         Assert.Equal(CompressArgs.Encoder(new(30), Card, true, CompressSpeed.Fastest), fast);
+    }
+
+    [Theory]
+    [InlineData("Normal", CompressSpeed.Slow, "p7")]
+    [InlineData("Fast", CompressSpeed.Fast, "p4")]
+    [InlineData("Fastest", CompressSpeed.Fastest, "p4")]
+    [InlineData("Medium", CompressSpeed.Medium, "p5")]
+    public void Saved_speeds_still_load(string saved, CompressSpeed speed, string level)
+    {
+        var json = new System.Text.Json.JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+        var o = System.Text.Json.JsonSerializer.Deserialize<CompressOptions>($$"""{"Speed":"{{saved}}"}""", json)!;
+        Assert.Equal(speed, o.Speed);
+        Assert.Equal(level, CompressArgs.CardEffort(o.Speed, true).Level);
+        Assert.Contains($"\"{saved}\"", System.Text.Json.JsonSerializer.Serialize(o, json));
     }
 }
 

@@ -14,13 +14,14 @@ public enum CompressPreset
 
 public enum EncoderChoice { Auto, GraphicsCard, Processor }
 
-/// <summary>On the graphics card. The names and values are the ones saved before 1.4 (when they stood for parts of a film), so older settings still load.</summary>
+/// <summary>How hard the graphics card works on each picture. Slow and Fastest keep the names saved before 1.4, so older settings still load.</summary>
 public enum CompressSpeed
 {
-    [System.Text.Json.Serialization.JsonStringEnumMemberName("Normal")] Smallest = 1,
+    [System.Text.Json.Serialization.JsonStringEnumMemberName("Normal")] Slow = 1,
     Fast = 2,
     /// <summary>Older settings only; the same as Fast.</summary>
     Fastest = 3,
+    Medium = 4,
 }
 
 public sealed class CompressOptions
@@ -29,7 +30,7 @@ public sealed class CompressOptions
     /// <summary>Video bitrate for the Custom preset.</summary>
     public int CustomKbps { get; set; } = 2500;
     public EncoderChoice Encoder { get; set; } = EncoderChoice.Auto;
-    /// <summary>On the graphics card: quick, or slower for a slightly smaller file.</summary>
+    /// <summary>On the graphics card: quick, or slower for a slightly smaller file of the same quality.</summary>
     public CompressSpeed Speed { get; set; } = CompressSpeed.Fast;
     /// <summary>In a batch, test the first video only and use its setting for the others like it (a season from one source).</summary>
     public bool TestFirstOnly { get; set; }

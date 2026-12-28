@@ -23,6 +23,15 @@ internal static class Program
         CopyTree(films, dir);
         vm.Page = "compress";
         Save(window, outDir, "21-compress-empty");
+        Wait(vm.Compress.OpenedAsync());
+        for (int i = vm.Compress.SpeedNames.Count - 1; i >= 0; i--)
+        {
+            vm.Compress.SpeedIndex = i;
+            Save(window, outDir, "21-compress-speed-" + (i + 1));
+        }
+        vm.Compress.EncoderIndex = 1;
+        Save(window, outDir, "21-compress-processor");
+        vm.Compress.EncoderIndex = 0;
         Wait(vm.Compress.AddAsync([dir]));
         Save(window, outDir, "22-compress-added");
         vm.Compress.IsCustom = true;
