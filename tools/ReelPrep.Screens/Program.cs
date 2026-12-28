@@ -34,7 +34,7 @@ internal static class Program
         {
             // A season: only the first is tested, a different kind of file still gets its own test.
             vm.Compress.TestFirstOnly = true;
-            vm.Compress.SpeedIndex = 2;
+            vm.Compress.SpeedIndex = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Wait(vm.Compress.TestAllCommand.ExecuteAsync(null));
             Console.WriteLine($"Tested {vm.Compress.Rows.Count} in {clock.Elapsed.TotalSeconds:0} s");

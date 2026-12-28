@@ -12,9 +12,11 @@ public static class Faithful
 {
     /// <summary>Seconds. Files with doubled or broken frames lose one here and there, so a single frame isn't a fault.</summary>
     internal const double Hole = 0.25, Start = 0.1, SoundHole = 0.5;
+    /// <summary>The most seconds between two places a player can jump to, in a newly converted picture.</summary>
+    public const double Gap = 5;
 
     /// <summary>Null when it's faithful, otherwise what's wrong. <paramref name="audio"/>: the original's tracks, in the order the new file has them.</summary>
-    public static async Task<string?> CompareAsync(ToolSet tools, string original, int video, IReadOnlyList<int> audio, string made, CancellationToken ct)
+    public static async Task<string?> CompareAsync(ToolSet tools, string original, int video, IReadOnlyList<int> audio, string made, CancellationToken ct, bool newPicture = false)
     {
         if (!tools.Has(ToolId.Ffprobe)) return null;
         var ffprobe = tools.PathOf(ToolId.Ffprobe);
@@ -23,6 +25,8 @@ public static class Faithful
         if (to.Video < 0) return "it has no picture.";
         if (to.Audio.Count < audio.Count) return "a sound track is missing.";
         if (Picture(from.Of(video, from.Origin), to.Of(to.Video, 0)) is { } p) return p;
+        if (Jumps(from.JumpsOf(video, from.Origin), to.JumpsOf(to.Video, 0), newPicture) is { } j) return j;
+        if (to.Apart >= Layout.TooFar) return $"sound and picture lie {to.Apart:0} seconds apart in it.";
         for (int i = 0; i < audio.Count; i++)
             if (Sound(from.Of(audio[i], from.Origin), to.Of(to.Audio[i], 0), i + 1) is { } s) return s;
         return null;
@@ -46,6 +50,16 @@ public static class Faithful
         return Missing(before, after, SoundHole) is { } gone ? $"sound track {track} is missing at {At(gone)}." : null;
     }
 
+    /// <summary>A copied picture must keep the original's jump points; a new one must have them close together, over the whole length.</summary>
+    internal static string? Jumps(IReadOnlyList<double> before, IReadOnlyList<double> after, bool newPicture)
+    {
+        if (after.Count == 0) return before.Count == 0 ? null : "a player can't jump to any place in it.";
+        double most = newPicture ? Gap : before.Zip(before.Skip(1), (a, b) => b - a).DefaultIfEmpty(0).Max() + Hole;
+        for (int i = 1; i < after.Count; i++)
+            if (after[i] - after[i - 1] > most) return $"there's no place to jump to between {At(after[i - 1])} and {At(after[i])}.";
+        return null;
+    }
+
     /// <summary>The first time in <paramref name="wanted"/> with nothing in <paramref name="there"/> near it. Both in order.</summary>
     private static double? Missing(IReadOnlyList<double> wanted, IReadOnlyList<double> there, double near)
     {
@@ -60,8 +74,11 @@ public static class Faithful
 
     private static string At(double s) => TimeSpan.FromSeconds(Math.Max(0, s)).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
 
-    private sealed record Times(double Origin, int Video, List<int> Audio, Dictionary<int, List<double>> Tracks, HashSet<int> Unclear)
+    private sealed record Times(double Origin, int Video, List<int> Audio, Dictionary<int, List<double>> Tracks, HashSet<int> Unclear, Dictionary<int, List<double>> Keys, double Apart)
     {
+        public List<double> JumpsOf(int track, double origin) =>
+            Keys.TryGetValue(track, out var k) ? [.. k.Select(x => x - origin).Order()] : [];
+
         public List<double> Of(int track, double origin)
         {
             if (Unclear.Contains(track) || !Tracks.TryGetValue(track, out var t)) return [];
@@ -86,16 +103,30 @@ public static class Faithful
         }
         var tracks = new Dictionary<int, List<double>>();
         var none = new Dictionary<int, int>();
-        await ProcessRunner.RunAsync(ffprobe, ["-v", "error", "-show_entries", "packet=stream_index,pts_time", "-of", "csv=p=0", file], line =>
+        var keys = new Dictionary<int, List<double>>();
+        // How far sound and picture lie from each other in the file, counted when the one behind turns up.
+        var latest = audio.ToDictionary(a => a, _ => double.NaN);
+        double shown = double.NaN, apart = 0;
+        await ProcessRunner.RunAsync(ffprobe, ["-v", "error", "-show_entries", "packet=stream_index,pts_time,flags", "-of", "csv=p=0", file], line =>
         {
             var f = line.Split(',');
             if (f.Length < 2 || !int.TryParse(f[0], out var id)) return;
-            if (Number(f[1]) is { } t) { if (!tracks.TryGetValue(id, out var list)) tracks[id] = list = []; list.Add(t); }
+            if (Number(f[1]) is { } t)
+            {
+                if (!tracks.TryGetValue(id, out var list)) tracks[id] = list = []; list.Add(t);
+                if (id == video)
+                {
+                    if (f.Length > 2 && f[2].StartsWith('K')) { if (!keys.TryGetValue(id, out var k)) keys[id] = k = []; k.Add(t); }
+                    foreach (var a in latest.Values) if (a - t > apart) apart = a - t;
+                    if (!(shown >= t)) shown = t;
+                }
+                else if (latest.ContainsKey(id)) { if (shown - t > apart) apart = shown - t; latest[id] = t; }
+            }
             else none[id] = none.GetValueOrDefault(id) + 1;
         }, ct: ct);
         // A track where many packets carry no time can't be judged.
         var unclear = none.Where(n => n.Value * 20 > n.Value + (tracks.TryGetValue(n.Key, out var l) ? l.Count : 0)).Select(n => n.Key).ToHashSet();
-        return new(origin, video, audio, tracks, unclear);
+        return new(origin, video, audio, tracks, unclear, keys, apart);
     }
 
     private static double? Number(string s) => double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;

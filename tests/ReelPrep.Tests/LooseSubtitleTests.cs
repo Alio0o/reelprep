@@ -255,7 +255,7 @@ public sealed class LooseSubtitleRunTests(MediaFixture media)
     }
 
     [Theory]
-    [InlineData(CompressSpeed.Normal)]
+    [InlineData(CompressSpeed.Smallest)]
     [InlineData(CompressSpeed.Fastest)]
     public async Task Compress_puts_them_inside_in_the_same_go(CompressSpeed speed)
     {

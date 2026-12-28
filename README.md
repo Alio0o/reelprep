@@ -27,8 +27,9 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
     that keeps the quality, and shows the score, how much is lost, and the size to expect before anything is converted.
   - Presets **Small**, **Medium**, **High** and **Ultra** aim for a score; **Custom** takes a bitrate, and can suggest one.
   - **Compare 30 sec** makes a clip and shows original and compressed on either side of a line you move.
-  - **Speed**: Normal, Fast or Fastest converts a film in one, two or three parts at the same time on the graphics card
-    and joins them without converting again. Same quality; Normal leaves the card free for other work.
+  - **Speed**: Fast, or Smallest file (about 5% smaller, much slower). Same quality. A film is always converted in one piece.
+  - **Checks every new file against the original** before replacing it: every moment of picture and sound over the whole
+    length, and jumps to places all over the film, comparing the picture and sound that come. If anything is off, the original stays.
   - **Test only the first video**: for a season from one source, the others use the first one's quality setting.
   - Shows how long the whole list still takes and when it ends, from the pace of the videos already done.
   - Works in the background: the other features can be used meanwhile. Files it still has to do are left out of a

@@ -31,16 +31,19 @@ public static class CompressArgs
         return string.Join(",", f);
     }
 
-    /// <summary>Frames between the places a player can jump to: about 4 seconds. The usual 250 (10 seconds) makes jumping coarse; this costs a few percent.</summary>
-    private const string KeyframeEvery = "96";
+    /// <summary>Frames between the places a player can jump to: about 2 seconds, so a jump lands within a second. The usual 250 (10 seconds) makes jumping coarse; this costs about 3 percent.</summary>
+    internal const int KeyframeEvery = 48;
 
-    public static List<string> Encoder(EncodeSetting s, EncoderInfo enc, bool card)
+    public static List<string> Encoder(EncodeSetting s, EncoderInfo enc, bool card, CompressSpeed speed = CompressSpeed.Fast)
     {
         List<string> a;
         if (card)
         {
-            a = ["-c:v", "hevc_nvenc", "-preset", "p7", "-profile:v", "main10", "-tune", enc.BestTune ? "uhq" : "hq", "-multipass", "fullres", "-rc", "vbr",
-                 "-rc-lookahead", "32", "-g", KeyframeEvery];
+            // Measured: with "uhq", p4 in one pass is about 2.5 times as fast as p7 in two, for about 5 % more size at the same score.
+            // Without "uhq" the lighter preset costs far more size, so there it stays p7.
+            bool fast = speed != CompressSpeed.Smallest && enc.BestTune;
+            a = ["-c:v", "hevc_nvenc", "-preset", fast ? "p4" : "p7", "-profile:v", "main10", "-tune", enc.BestTune ? "uhq" : "hq", "-multipass", fast ? "disabled" : "fullres", "-rc", "vbr",
+                 "-rc-lookahead", "32", "-g", $"{KeyframeEvery}"];
             // "uhq" turns the adaptive quantisation and B-frame references on by itself.
             if (!enc.BestTune) a.AddRange(["-spatial-aq", "1", "-temporal-aq", "1"]);
             if (s.Kbps is { } k) a.AddRange(["-b:v", $"{k}k", "-maxrate", $"{k * 4}k", "-bufsize", $"{k * 8}k"]);
@@ -56,65 +59,16 @@ public static class CompressArgs
         return a;
     }
 
-    /// <summary>The whole file, written to <paramref name="target"/>.</summary>
-    public static List<string> Full(CompressPlan p, EncodeSetting s, EncoderInfo enc, bool card, string target)
+    /// <summary>The whole file in one go, picture and sound from the same source, written to <paramref name="target"/>.</summary>
+    public static List<string> Full(CompressPlan p, EncodeSetting s, EncoderInfo enc, bool card, string target, CompressSpeed speed = CompressSpeed.Fast)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats" };
         if (card) a.AddRange(["-hwaccel", "cuda"]);
         a.AddRange(["-i", p.Info.Path, .. LooseRunner.Inputs(p.Merge), "-map", $"0:{p.Video.Id}"]);
-        AddRest(a, p, () => a.AddRange(["-vf", Filters(p, enc), .. Encoder(s, enc, card), "-metadata:s:v:0", "title=Video"]));
+        AddRest(a, p, () => a.AddRange(["-vf", Filters(p, enc), .. Encoder(s, enc, card, speed), "-metadata:s:v:0", "title=Video"]));
         a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
         return a;
     }
-
-    /// <summary>One part of the picture, starting at time 0. Frames are given to parts by their own times, half a frame
-    /// away from the cut, so none is lost or doubled.</summary>
-    public static List<string> Part(CompressPlan p, EncodeSetting s, EncoderInfo enc, PartPlan parts, int part, string target)
-    {
-        double start = parts.StartOf(part), half = parts.FrameTime / 2;
-        var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats", "-hwaccel", "cuda", "-copyts" };
-        if (part > 0) a.AddRange(["-ss", Exact(Math.Max(0, start - half - parts.Origin))]);
-        a.AddRange(["-i", p.Info.Path, "-map", $"0:{p.Video.Id}", "-an", "-sn", "-dn", "-map_chapters", "-1"]);
-        var trim = $"trim=start={Exact(start - half)}" + (parts.EndOf(part) is { } end ? $":end={Exact(end - half)}" : "");
-        a.AddRange(["-vf", $"{trim},setpts=PTS-({Exact(start)})/TB,{Filters(p, enc)}", .. Encoder(s, enc, true), "-f", "matroska", target]);
-        return a;
-    }
-
-    /// <summary>Everything but the picture, from the original in one go: sound never has a seam.</summary>
-    public static List<string> Rest(CompressPlan p, string target)
-    {
-        var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-i", p.Info.Path };
-        a.AddRange(LooseRunner.Inputs(p.Merge));
-        AddRest(a, p, () => { });
-        a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
-        return a;
-    }
-
-    /// <summary>The list ffmpeg joins the parts from. The lengths are given, so that each part starts exactly where its first frame was.</summary>
-    public static string JoinList(PartPlan parts, IReadOnlyList<string> files) => string.Concat(files.Select((f, i) =>
-        $"file '{f}'\n" + (parts.EndOf(i) is { } end ? $"duration {Exact(end - parts.StartOf(i))}\n" : "")));
-
-    /// <summary>
-    /// Puts the parts one after the other and adds the rest, without converting anything again. Where no subtitle comes for
-    /// a while, ffmpeg writes the sound far ahead of the picture: put the result in order with <see cref="Layout"/>, or set
-    /// <paramref name="holdBack"/>, which makes ffmpeg wait but can keep much of the film in memory.
-    /// </summary>
-    public static List<string> Join(CompressPlan p, PartPlan parts, string list, string? rest, string target, bool holdBack)
-    {
-        var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-copyts",
-            "-itsoffset", Exact(parts.First - parts.Origin), "-f", "concat", "-safe", "0", "-i", list };
-        if (rest != null) a.AddRange(["-i", rest]);
-        a.AddRange(["-map", "0:v:0"]);
-        if (rest != null) a.AddRange(["-map", "1", "-map_chapters", "1"]);
-        // No -map_metadata here, not even for the video: any of them stops ffmpeg copying the other tracks' languages and names.
-        a.AddRange(["-c", "copy", "-metadata", $"title={TaskHelpers.CleanTitle(p.Info.Path)}", "-metadata:s:v:0", "title=Video",
-            "-disposition:v:0", p.Video.Default ? "default" : "0"]);
-        if (holdBack) a.AddRange(["-max_interleave_delta", "0"]);
-        a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
-        return a;
-    }
-
-    private static string Exact(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
 
     /// <summary>Sound, subtitles, fonts, chapters and the title. <paramref name="video"/> adds the picture's own settings.</summary>
     private static void AddRest(List<string> a, CompressPlan p, Action video)

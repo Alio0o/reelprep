@@ -159,17 +159,17 @@ public sealed partial class CompressViewModel : ObservableObject
         set { if (_o.TestFirstOnly == value) return; _o.TestFirstOnly = value; OnPropertyChanged(); SettingsChanged(); }
     }
 
-    /// <summary>0: normal, 1: fast, 2: fastest.</summary>
+    /// <summary>0: fast, 1: smallest file.</summary>
     public int SpeedIndex
     {
-        get => Math.Clamp((int)_o.Speed, 1, 3) - 1;
+        get => _o.Speed == CompressSpeed.Smallest ? 1 : 0;
         set
         {
             if (value < 0 || value == SpeedIndex) return;
-            _o.Speed = (CompressSpeed)(value + 1);
+            _o.Speed = value == 1 ? CompressSpeed.Smallest : CompressSpeed.Fast;
             OnPropertyChanged();
             ShowEncoder();
-            Save();
+            SettingsChanged();
         }
     }
     /// <summary>The processor already uses all of its cores for one film.</summary>
@@ -287,12 +287,9 @@ public sealed partial class CompressViewModel : ObservableObject
     private void ShowEncoder()
     {
         if (_encoder == null) return;
-        EncoderText = _encoder.Describe(_o.Encoder) + (!_encoder.UsesCard(_o.Encoder) ? "" : _o.Speed switch
-        {
-            CompressSpeed.Fastest => " · Fastest: 3 parts at once, about 30% quicker. Uses all of the card's video encoder; best when you're away.",
-            CompressSpeed.Fast => " · Fast: 2 parts at once, about 20% quicker. Leaves a little room for other work.",
-            _ => " · Normal: one piece at a time. Leaves the most room for other work.",
-        });
+        EncoderText = _encoder.Describe(_o.Encoder) + (!_encoder.UsesCard(_o.Encoder) ? "" : _o.Speed == CompressSpeed.Smallest
+            ? " · Smallest file: about 5% smaller, but takes about two and a half times as long."
+            : " · Fast: the quickest way to the same quality.");
         OnPropertyChanged(nameof(CanPickSpeed));
         HasCard = _encoder.GraphicsCard;
     }

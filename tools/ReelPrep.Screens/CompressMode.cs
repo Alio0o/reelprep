@@ -37,7 +37,7 @@ internal static class CompressMode
         if (cq >= 0)
         {
             var q = await c.EncodeAsync(plan, new(double.Parse(args[cq + 1], System.Globalization.CultureInfo.InvariantCulture)), o, null, default);
-            Console.WriteLine($"{o.Speed}: {q.Outcome} in {clock.Elapsed.TotalSeconds:0.0} s: {q.Message} {c.WhyOnePiece}");
+            Console.WriteLine($"{o.Speed}: {q.Outcome} in {clock.Elapsed.TotalSeconds:0.0} s: {q.Message}");
             return 0;
         }
         var (best, all) = await c.TestAsync(plan, o, (s, p) => Console.WriteLine($"  {clock.Elapsed.TotalSeconds,5:0.0}s {s}"), default);

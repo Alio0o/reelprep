@@ -395,6 +395,7 @@ public static class VideoEncode
             args.AddRange([$"-c:v:{i}", hevc ? "libx265" : "libx264", $"-preset:v:{i}", "fast"]);
             if (!hevc) args.AddRange([$"-profile:v:{i}", "high"]);
         }
+        args.AddRange([$"-g:v:{i}", $"{Compress.CompressArgs.KeyframeEvery}"]); // places to jump to: every 2 seconds, not the usual 10
         args.AddRange([$"-b:v:{i}", $"{kbps}k", $"-maxrate:v:{i}", $"{kbps * 2}k", $"-bufsize:v:{i}", $"{kbps * 4}k"]);
         if (hevc) args.AddRange([$"-tag:v:{i}", "hvc1"]); // what Apple players and Plex expect for H.265
         // The original's statistics tags (bitrate, size) no longer apply.
