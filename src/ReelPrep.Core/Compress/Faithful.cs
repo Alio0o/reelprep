@@ -1,0 +1,102 @@
+using System.Globalization;
+using ReelPrep.Core.Media;
+using ReelPrep.Core.Tools;
+
+namespace ReelPrep.Core.Compress;
+
+/// <summary>
+/// Compares a new file with the one it was made from, over the whole length, before it may replace it: is there a picture
+/// wherever the original has one, does every sound track begin and end where it did, without holes. It doesn't rely on how the file was made.
+/// </summary>
+public static class Faithful
+{
+    /// <summary>Seconds. Files with doubled or broken frames lose one here and there, so a single frame isn't a fault.</summary>
+    internal const double Hole = 0.25, Start = 0.1, SoundHole = 0.5;
+
+    /// <summary>Null when it's faithful, otherwise what's wrong. <paramref name="audio"/>: the original's tracks, in the order the new file has them.</summary>
+    public static async Task<string?> CompareAsync(ToolSet tools, string original, int video, IReadOnlyList<int> audio, string made, CancellationToken ct)
+    {
+        if (!tools.Has(ToolId.Ffprobe)) return null;
+        var ffprobe = tools.PathOf(ToolId.Ffprobe);
+        var read = await Task.WhenAll(ReadAsync(ffprobe, original, ct), ReadAsync(ffprobe, made, ct));
+        var (from, to) = (read[0], read[1]);
+        if (to.Video < 0) return "it has no picture.";
+        if (to.Audio.Count < audio.Count) return "a sound track is missing.";
+        if (Picture(from.Of(video, from.Origin), to.Of(to.Video, 0)) is { } p) return p;
+        for (int i = 0; i < audio.Count; i++)
+            if (Sound(from.Of(audio[i], from.Origin), to.Of(to.Audio[i], 0), i + 1) is { } s) return s;
+        return null;
+    }
+
+    internal static string? Picture(IReadOnlyList<double> before, IReadOnlyList<double> after)
+    {
+        if (before.Count < 2) return null; // the original doesn't say when its pictures are shown (some old AVI files)
+        if (after.Count < 2) return "it has no picture.";
+        if (Math.Abs(after[0] - before[0]) > Start) return $"the picture starts at {after[0]:0.00} instead of {before[0]:0.00} seconds.";
+        if (Missing(before, after, Hole) is { } gone) return $"the picture is missing at {At(gone)}.";
+        return Missing(after, before, Hole) is { } extra ? $"there is a picture at {At(extra)} where the original has none." : null;
+    }
+
+    internal static string? Sound(IReadOnlyList<double> before, IReadOnlyList<double> after, int track)
+    {
+        if (before.Count < 2) return null;
+        if (after.Count < 2) return $"sound track {track} is empty.";
+        if (Math.Abs(after[0] - before[0]) > Start) return $"sound track {track} starts at {after[0]:0.00} instead of {before[0]:0.00} seconds.";
+        if (Math.Abs(after[^1] - before[^1]) > SoundHole) return $"sound track {track} ends at {At(after[^1])} instead of {At(before[^1])}.";
+        return Missing(before, after, SoundHole) is { } gone ? $"sound track {track} is missing at {At(gone)}." : null;
+    }
+
+    /// <summary>The first time in <paramref name="wanted"/> with nothing in <paramref name="there"/> near it. Both in order.</summary>
+    private static double? Missing(IReadOnlyList<double> wanted, IReadOnlyList<double> there, double near)
+    {
+        int j = 0;
+        foreach (var t in wanted)
+        {
+            while (j + 1 < there.Count && Math.Abs(there[j + 1] - t) <= Math.Abs(there[j] - t)) j++;
+            if (Math.Abs(there[j] - t) > near) return t;
+        }
+        return null;
+    }
+
+    private static string At(double s) => TimeSpan.FromSeconds(Math.Max(0, s)).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
+
+    private sealed record Times(double Origin, int Video, List<int> Audio, Dictionary<int, List<double>> Tracks, HashSet<int> Unclear)
+    {
+        public List<double> Of(int track, double origin)
+        {
+            if (Unclear.Contains(track) || !Tracks.TryGetValue(track, out var t)) return [];
+            var list = t.ConvertAll(x => x - origin);
+            list.Sort();
+            return list;
+        }
+    }
+
+    private static async Task<Times> ReadAsync(string ffprobe, string file, CancellationToken ct)
+    {
+        double origin = 0;
+        int video = -1;
+        var audio = new List<int>();
+        var head = await ProcessRunner.RunAsync(ffprobe, ["-v", "error", "-show_entries", "format=start_time:stream=index,codec_type:stream_disposition=attached_pic", "-of", "csv", file], ct: ct);
+        foreach (var f in head.Output.Split('\n').Select(l => l.Trim().Split(',')))
+        {
+            if (f[0] == "format" && f.Length > 1 && Number(f[1]) is { } o) origin = o;
+            if (f[0] != "stream" || f.Length < 4 || !int.TryParse(f[1], out var id)) continue;
+            if (f[2] == "video" && f[3] != "1" && video < 0) video = id;
+            if (f[2] == "audio") audio.Add(id);
+        }
+        var tracks = new Dictionary<int, List<double>>();
+        var none = new Dictionary<int, int>();
+        await ProcessRunner.RunAsync(ffprobe, ["-v", "error", "-show_entries", "packet=stream_index,pts_time", "-of", "csv=p=0", file], line =>
+        {
+            var f = line.Split(',');
+            if (f.Length < 2 || !int.TryParse(f[0], out var id)) return;
+            if (Number(f[1]) is { } t) { if (!tracks.TryGetValue(id, out var list)) tracks[id] = list = []; list.Add(t); }
+            else none[id] = none.GetValueOrDefault(id) + 1;
+        }, ct: ct);
+        // A track where many packets carry no time can't be judged.
+        var unclear = none.Where(n => n.Value * 20 > n.Value + (tracks.TryGetValue(n.Key, out var l) ? l.Count : 0)).Select(n => n.Key).ToHashSet();
+        return new(origin, video, audio, tracks, unclear);
+    }
+
+    private static double? Number(string s) => double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+}

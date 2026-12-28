@@ -248,6 +248,12 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: the loose subtitles aren't in it as they should be.", row.Path, row.Size), null);
         var check = step.Task.Verify(plan, own);
         if (!check.Ok) return (new FileResult(FileOutcome.Failed, "The new file didn't pass the check, so the original was kept: " + check.Message, row.Path, row.Size), null);
+        if (toolSteps.Any(t => t.Tool == ToolId.Ffmpeg) && plan.Info.Video.FirstOrDefault(v => !v.AttachedPicture) is { } picture)
+        {
+            var sound = plan.Info.Audio.Where(a => !plan.Tracks.Any(c => c.Track.Id == a.Id && c.Action == TrackAction.Drop)).Select(a => a.Id).ToList();
+            if (await Faithful.CompareAsync(tools, plan.Path, picture.Id, sound, target, ct) is { } different)
+                return (new FileResult(FileOutcome.Failed, "The new file isn't like the original, so the original was kept: " + different, row.Path, row.Size), null);
+        }
         return (null, new Checked(check.Message, after.DurationSeconds));
     }
 

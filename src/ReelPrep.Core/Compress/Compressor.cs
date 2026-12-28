@@ -203,6 +203,8 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             var made = await ProbeAsync(temp, ct);
             if (cover == null && made.Tracks.Count(t => t.AttachedPicture) != plan.Info.Tracks.Count(t => t.AttachedPicture)) cover = "it isn't in the new file";
             if (Check(plan, made) is { } problem) return Failed("The new file didn't pass the check, so the original was kept: " + problem);
+            if (made.Chapters < plan.Info.Chapters) return Failed($"The new file didn't pass the check, so the original was kept: it has {made.Chapters} chapters instead of {plan.Info.Chapters}.");
+            if (await Faithful.CompareAsync(tools, path, plan.Video.Id, [.. plan.Audio.Select(a => a.Track.Id)], temp, ct) is { } different) return Failed("The new file isn't like the original, so the original was kept: " + different);
             // Read it through: a file that replaces a film must be readable to its last second.
             var read = await ProcessRunner.RunAsync(Ffmpeg, ["-v", "error", "-nostdin", "-i", temp, "-map", "0:v", "-map", "0:a?", "-c", "copy", "-f", "null", "-"], ct: ct);
             if (!read.Ok || read.Errors.Length > 0) return Failed("Reading the new file through found a problem, so the original was kept: " + LastLines(read));

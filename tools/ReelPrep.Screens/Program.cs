@@ -145,6 +145,7 @@ internal static class Program
             return OriginalsMode.Run(Path.GetFullPath(args[1]), args[2..]);
         if (args.Length >= 2 && args[0] == "--assess") return AssessMode.Run(args[1..]);
         if (args.Length == 3 && args[0] == "--covers") return CoverMode.Run(args[1], args[2]).GetAwaiter().GetResult();
+        if (args.Length >= 3 && args[0] == "--faithful") return FaithfulMode.Run(args[1..]).GetAwaiter().GetResult();
         if (args is ["--reorder", var toReorder, ..]) return ReorderMode.Run(toReorder, args.Contains("--apply")).GetAwaiter().GetResult();
         if (args.Length >= 2 && args[0] == "--loose") return LooseMode.Print(args[1..]).GetAwaiter().GetResult();
         if (args.Length >= 3 && args[0] == "--versions") return VersionsMode.Run([.. args[1..].Select(Path.GetFullPath)]);
