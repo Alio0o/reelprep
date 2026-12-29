@@ -68,12 +68,13 @@ public static class CompressArgs
     }
 
     /// <summary>The whole file in one go, picture and sound from the same source, written to <paramref name="target"/>.</summary>
-    public static List<string> Full(CompressPlan p, EncodeSetting s, EncoderInfo enc, bool card, string target, CompressSpeed speed = CompressSpeed.Fast)
+    public static List<string> Full(CompressPlan p, EncodeSetting s, EncoderInfo enc, bool card, string target, CompressSpeed speed = CompressSpeed.Fast, string? mark = null)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats" };
         if (card) a.AddRange(["-hwaccel", "cuda"]);
         a.AddRange(["-i", p.Info.Path, .. LooseRunner.Inputs(p.Merge), "-map", $"0:{p.Video.Id}"]);
         AddRest(a, p, () => a.AddRange(["-vf", Filters(p, enc), .. Encoder(s, enc, card, speed), "-metadata:s:v:0", "title=Video"]));
+        if (mark != null) a.AddRange(["-metadata", "encoding_tool=" + mark]);
         a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
         return a;
     }

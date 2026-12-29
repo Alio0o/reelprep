@@ -23,12 +23,22 @@ public sealed class RunSettings
     public RunSettings Clone() => (RunSettings)MemberwiseClone();
 }
 
-public enum FileOutcome { Replaced, Edited, Skipped, Failed, Stopped }
+public enum FileOutcome
+{
+    Replaced, Edited, Skipped, Failed, Stopped,
+    /// <summary>The new file is made and checked, but the original is in use: it's kept safe and replaces it later (<see cref="Finished"/>).</summary>
+    Waiting,
+}
 
 public sealed record FileResult(FileOutcome Outcome, string Message, string Output, long SizeAfter, string? KeptAt = null, string? KeptRoot = null)
 {
     /// <summary>Loose subtitles kept with the originals.</summary>
     public IReadOnlyList<string> KeptSubtitles { get; init; } = [];
+    /// <summary>Where the finished files of <see cref="FileOutcome.Waiting"/> are (the folder .reelprep is in).</summary>
+    public string? WaitingRoot { get; init; }
+
+    public static FileResult Waits(NotReplacedYetException ex, string root, string original, long size) =>
+        new(FileOutcome.Waiting, $"The new file is finished and safe, but not in place yet. {ex.Message}", original, size) { WaitingRoot = root };
     public bool Ok => Outcome is FileOutcome.Replaced or FileOutcome.Edited;
 }
 
@@ -63,7 +73,12 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
         string? kept;
         try
         {
-            kept = SafeReplace.Swap(_workspace.Base, _workspace.Resolve(plan.Path), made, _workspace.Resolve(final), settings.KeepOriginals, DateTime.Now, settings.KeepDates);
+            kept = Finished.Replace(_workspace.Base, _workspace.Resolve(plan.Path), made, _workspace.Resolve(final), settings.KeepOriginals, DateTime.Now, settings.KeepDates);
+        }
+        catch (NotReplacedYetException ex)
+        {
+            _swapFailed = true;
+            return FileResult.Waits(ex, _workspace.Base, plan.Path, plan.Size);
         }
         catch (Exception) { _swapFailed = true; throw; }
         return new FileResult(FileOutcome.Replaced, message, final, size, kept, kept == null ? null : _workspace.Base);
@@ -116,6 +131,7 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             FileOutcome.Edited => "EDITED",
             FileOutcome.Skipped => "SKIPPED",
             FileOutcome.Stopped => "STOPPED",
+            FileOutcome.Waiting => "WAITING",
             _ => "FAILED",
         }, rel, plan, result.Output, result.SizeAfter, result.Message);
         return result;
@@ -256,6 +272,8 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             if (ffmpeg && await Faithful.CompareAsync(tools, plan.Path, picture.Id, sound, target, ct, newPicture) is { } different)
                 return (new FileResult(FileOutcome.Failed, "The new file isn't like the original, so the original was kept: " + different, row.Path, row.Size), null);
         }
+        // A video Compress made stays recognisable, whatever is done to it afterwards.
+        if (CompressMark.Read(plan.Path) is { } mark) await CompressMark.WriteAsync(tools, target, mark, ct);
         return (null, new Checked(check.Message, after.DurationSeconds));
     }
 

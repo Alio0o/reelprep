@@ -306,7 +306,7 @@ public sealed partial class FileRow : ResultRow
         Status = r.Outcome switch
         {
             FileOutcome.Replaced or FileOutcome.Edited => RowStatus.Done,
-            FileOutcome.Skipped => RowStatus.Skipped,
+            FileOutcome.Skipped or FileOutcome.Waiting => RowStatus.Skipped,
             FileOutcome.Stopped => RowStatus.Stopped,
             _ => RowStatus.Failed,
         };
@@ -347,6 +347,7 @@ public sealed partial class FileRow : ResultRow
         RowStatus.Done => Result?.Outcome == FileOutcome.Edited ? "Edited in place ✓" : "Replaced ✓",
         RowStatus.Failed => "Failed: " + Result?.Message,
         RowStatus.Stopped => "Stopped (original kept)",
+        RowStatus.Skipped when Result?.Outcome == FileOutcome.Waiting => "Finished: takes its place when the original is free",
         RowStatus.Skipped when Plan.ChangesSomething => "Skipped",
         _ when Plan.ChangesSomething && !Included => "Left out: " + Plan.Why,
         _ when Plan.WontDirectPlay && !Plan.ChangesSomething => "Won't direct play: " + string.Join("; ", Plan.PlexIssues),

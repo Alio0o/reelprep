@@ -29,6 +29,15 @@ public sealed partial class CompressRow(string path) : ObservableObject
     /// <summary>A shared trial whose bitrate was measured on this video itself.</summary>
     public bool Sized { get; set; }
     public bool Finished { get; set; }
+    /// <summary>"Medium, Fast p4" (or the day, for older ones) when ReelPrep made this file before; null when not (or not known).</summary>
+    public string? Already { get; set; }
+    /// <summary>The user wants it compressed once more all the same.</summary>
+    public bool Again { get; set; }
+    /// <summary>Its new file is finished and waits for the original to be free.</summary>
+    public bool Held { get; set; }
+    /// <summary>A batch passes it by, unless asked to do it again.</summary>
+    public bool IsLeftOut => Already != null && !Again && !Finished && !Held;
+    public bool IsPending => Plan != null && !Finished && !Held;
 
     [ObservableProperty] public partial string Now { get; set; } = "Reading…";
     [ObservableProperty] public partial string NowDetail { get; set; } = "";
@@ -42,10 +51,14 @@ public sealed partial class CompressRow(string path) : ObservableObject
     [ObservableProperty] public partial double Percent { get; set; }
 
     public bool IsWorking => State == "work";
-    public bool CanCompare => Plan != null && !Finished;
+    public bool CanRetry => IsPending && State == "err";
+    public bool CanCompare => IsPending && !IsLeftOut && !CanRetry;
 
-    partial void OnStateChanged(string value) => OnPropertyChanged(nameof(IsWorking));
-    internal void Refresh() => OnPropertyChanged(nameof(CanCompare));
+    partial void OnStateChanged(string value) { OnPropertyChanged(nameof(IsWorking)); Refresh(); }
+    internal void Refresh()
+    {
+        foreach (var n in new[] { nameof(CanCompare), nameof(CanRetry), nameof(IsLeftOut) }) OnPropertyChanged(n);
+    }
 }
 
 /// <summary>The Compress screen: a list of videos, a preset, and one button that makes them small.</summary>
@@ -68,11 +81,14 @@ public sealed partial class CompressViewModel : ObservableObject
         _main = main;
         _o = main.Settings.Compress;
         Rows.CollectionChanged += (_, _) => Refresh();
+        Waiting.Replaced += WaitingReplaced;
+        Waiting.Discarded += () => { foreach (var r in Rows.Where(r => r.Held)) { r.Held = false; ShowPlan(r); r.Refresh(); } Refresh(); };
         LoadLanguages(AudioLanguages, _o.AudioLanguages);
         LoadLanguages(SubtitleLanguages, _o.SubtitleLanguages);
     }
 
     public ObservableCollection<CompressRow> Rows { get; } = [];
+    public WaitingFilesViewModel Waiting => _main.Waiting;
     public ObservableCollection<LanguageChoice> AudioLanguages { get; } = [];
     public ObservableCollection<LanguageChoice> SubtitleLanguages { get; } = [];
 
@@ -89,7 +105,7 @@ public sealed partial class CompressViewModel : ObservableObject
 
     public bool IsIdle => !IsBusy;
     public bool HasRows => Rows.Count > 0;
-    public bool CanStart => !IsBusy && Rows.Any(r => r is { Plan: not null, Finished: false });
+    public bool CanStart => !IsBusy && Rows.Any(r => r.IsPending);
     public bool HasKept => _kept.Count > 0 && !IsBusy;
     public string KeptText => $"Delete this batch's {Format.Plural(_kept.Count, "original")} ({Format.Size(_keptBytes)})…";
     /// <summary>Videos sent here by Library Check that aren't done yet.</summary>
@@ -255,7 +271,14 @@ public sealed partial class CompressViewModel : ObservableObject
 
     private void ShowPlan(CompressRow r)
     {
-        if (r.Plan is not { } p) return;
+        if (r.Plan is not { } p || r.Held) return;
+        if (r.IsLeftOut)
+        {
+            (r.After, r.AfterDetail, r.Quality, r.QualityDetail) = ("", "", "", "");
+            r.State = "ok";
+            r.Status = $"Already compressed by ReelPrep ({r.Already})";
+            return;
+        }
         r.State = "";
         r.Status = "";
         var sound = string.Join(", ", p.Audio.Select(a => a.Describe()));
@@ -346,7 +369,8 @@ public sealed partial class CompressViewModel : ObservableObject
         {
             var compressor = await ReadyAsync();
             var files = await Task.Run(() => paths.SelectMany(p => Directory.Exists(p) ? Scanner.Scan(p).Files.Select(f => f.Path) : [p])
-                .Where(f => Scanner.VideoExtensions.Contains(Path.GetExtension(f))).ToList());
+                .Where(f => Scanner.VideoExtensions.Contains(Path.GetExtension(f)))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(NaturalOrder.Cmp).ToList());
             var fresh = files.Where(f => !Rows.Any(r => !r.Finished && r.Path.Equals(f, StringComparison.OrdinalIgnoreCase))).Select(f => new CompressRow(f)).ToList();
             if (files.Count == 0) { Error = "No videos were found there."; return; }
             foreach (var r in fresh) Rows.Add(r);
@@ -386,7 +410,7 @@ public sealed partial class CompressViewModel : ObservableObject
                 var gone = await Task.Run(() => fresh.Where(w => !File.Exists(w.Path) && Directory.Exists(Path.GetPathRoot(w.Path))).ToHashSet());
                 _main.Settings.CompressWaiting.RemoveAll(gone.Contains);
                 var rows = new List<CompressRow>();
-                foreach (var w in fresh.Where(w => !gone.Contains(w)))
+                foreach (var w in fresh.Where(w => !gone.Contains(w)).OrderBy(w => w.Path, NaturalOrder.Cmp))
                 {
                     var r = new CompressRow(w.Path) { Suggested = w.Preset };
                     if (w.Trial != null) r.Trial = r.Measured[Key(r)] = w.Trial;
@@ -420,12 +444,42 @@ public sealed partial class CompressViewModel : ObservableObject
         {
             var plan = CompressPlan.Make(await InfoAsync(compressor, r.Path), _o);
             r.Plan = plan;
+            r.Already = await Task.Run(() => MadeHere(plan.Info));
+            if (Waiting.Has(r.Path)) Hold(r, "Finished already: it takes the original's place as soon as that is free.");
             r.Now = Format.Size(plan.Info.Size);
             r.NowDetail = $"{Pixels(plan.Video.Width, plan.Video.Height)} {Codecs.Friendly(plan.Video.Codec)}{(plan.Video.IsHdr ? " HDR" : "")} · {plan.SourceVideoKbps:N0} kb/s";
             ShowPlan(r);
         }
         catch (Exception ex) when (Expected(ex)) { r.Now = ""; r.State = "err"; r.Status = ex.Message; }
         r.Refresh();
+        Refresh();
+    }
+
+    private static readonly Lazy<CompressHistory> History = new(() => CompressHistory.Load(Paths.DataDir));
+
+    /// <summary>Did Compress make this file? By the mark inside it, or (made by 1.5 or older) by the reports on this PC.</summary>
+    private static string? MadeHere(MediaInfo info)
+    {
+        if (!info.IsMatroska || info.Video.FirstOrDefault() is not { } v || Codecs.Key(v.Codec) != "hevc") return null;
+        return CompressMark.Read(info.Path) is { } mark ? CompressMark.SettingsOf(mark) : History.Value.Find(info.Size) is { } day ? day : null;
+    }
+
+    private static void Hold(CompressRow r, string status)
+    {
+        r.Held = true;
+        r.State = "warn";
+        r.Status = status;
+        r.Refresh();
+    }
+
+    /// <summary>Puts a video that was compressed before back in the batch.</summary>
+    [RelayCommand]
+    private void Again(CompressRow row)
+    {
+        if (IsBusy) return;
+        row.Again = true;
+        ShowPlan(row);
+        row.Refresh();
         Refresh();
     }
 
@@ -510,7 +564,7 @@ public sealed partial class CompressViewModel : ObservableObject
     private Task TestAll() => WorkAsync(async ct =>
     {
         var c = await ReadyAsync(ct: ct);
-        foreach (var r in Rows.Where(r => r is { Plan: not null, Finished: false }).ToList()) await TestRowAsync(c, r, ct);
+        foreach (var r in Rows.Where(r => r.IsPending && !r.IsLeftOut).ToList()) await TestRowAsync(c, r, ct);
         Message = "Tested. Nothing was changed.";
     });
 
@@ -518,7 +572,7 @@ public sealed partial class CompressViewModel : ObservableObject
     [RelayCommand]
     private Task Suggest() => WorkAsync(async ct =>
     {
-        if (Rows.FirstOrDefault(r => r is { Plan: not null, Finished: false }) is not { } r) { Message = "Add a video first."; return; }
+        if (Rows.FirstOrDefault(r => r.IsPending) is not { } r) { Message = "Add a video first."; return; }
         var c = await ReadyAsync(ct: ct);
         Begin(r, "Working out a bitrate");
         var o = _o.Clone();
@@ -554,19 +608,48 @@ public sealed partial class CompressViewModel : ObservableObject
     private async Task Start()
     {
         if (!CanStart) return;
-        var rows = Rows.Where(r => r is { Plan: not null, Finished: false }).ToList();
+        var rows = Rows.Where(r => r.IsPending && !r.IsLeftOut).ToList();
+        var before = Rows.Where(r => r.IsPending && r.IsLeftOut).ToList();
+        if (rows.Count == 0)
+        {
+            if (await AskAgainAsync(before)) { _kept.Clear(); _keptBytes = 0; await RunAsync(before); }
+            return;
+        }
         if (_main.ConfirmDialog != null && !await _main.ConfirmDialog($"Compress {Format.Plural(rows.Count, "video")}?",
                 (_o.TestQuality ? (_o.TestFirstOnly && rows.Count > 1 ? "The first video in each folder is tested on short samples; the others like it use the same setting.\n" : "Each video is tested on short samples first, then the whole file is converted.\n") : "The whole files are converted without a quality test.\n")
                 + "The new file is checked before it takes the original's place.\n\n"
+                + (before.Count > 0 ? $"{Format.Plural(before.Count, "video")} compressed by ReelPrep before {(before.Count == 1 ? "is" : "are")} left out; you're asked about {(before.Count == 1 ? "it" : "them")} at the end.\n\n" : "")
                 + (_o.KeepOriginals ? "The originals are kept until you delete them with the button at the bottom (or for " + _main.Settings.KeepDays + " days)."
                                     : "The originals are deleted for good as soon as each new file is in place. This can't be undone."), "Start")) return;
         _kept.Clear();
         _keptBytes = 0;
+        if (await RunAsync(rows) && before.Count > 0 && await AskAgainAsync(before)) await RunAsync(before);
+    }
+
+    /// <summary>Videos ReelPrep compressed before are only done once more when the user says so.</summary>
+    private async Task<bool> AskAgainAsync(List<CompressRow> rows)
+    {
+        if (rows.Count == 0 || _main.ConfirmDialog == null) return false;
+        if (!await _main.ConfirmDialog($"Compress {Format.Plural(rows.Count, "video")} again?",
+                $"ReelPrep compressed {(rows.Count == 1 ? "this one" : "these")} before:\n" + string.Join("\n", rows.Take(8).Select(r => "• " + r.Name)) + (rows.Count > 8 ? $"\n• and {rows.Count - 8} more" : "")
+                + "\n\nDoing it again costs some more quality and usually saves little. Cancel leaves them as they are.", "Compress again")) return false;
+        foreach (var r in rows) { r.Again = true; ShowPlan(r); r.Refresh(); }
+        return true;
+    }
+
+    /// <summary>Does one video that failed once more.</summary>
+    [RelayCommand]
+    private Task Retry(CompressRow row) => row.IsPending ? RunAsync([row]) : Task.CompletedTask;
+
+    /// <summary>Compresses these videos. False when it was stopped or couldn't start.</summary>
+    private async Task<bool> RunAsync(List<CompressRow> rows)
+    {
+        bool completed = false;
         await WorkAsync(async ct =>
         {
-            int before = rows.Count;
+            int all = rows.Count;
             rows.RemoveAll(r => _main.WillReplace(r.Path, r.Plan!.Info.Size));
-            int others = before - rows.Count;
+            int others = all - rows.Count;
             if (rows.Count == 0) { Error = "Plex Direct Play is working on these files; start this once it has finished."; return; }
             if (others > 0) Error = $"{Format.Plural(others, "video")} left out: Plex Direct Play is working on {(others == 1 ? "it" : "them")}. Start again once it has finished.";
             var folders = rows.Select(r => Path.GetDirectoryName(r.Path)!).Distinct(StringComparer.OrdinalIgnoreCase).DistinctBy(f => Workspace.For(f).Base, StringComparer.OrdinalIgnoreCase).ToList();
@@ -578,12 +661,13 @@ public sealed partial class CompressViewModel : ObservableObject
             var folder = Path.GetDirectoryName(rows[0].Path)!;
             using var report = new RunReport("Compress", folder, $"Preset: {o.Preset}{(o.Preset == CompressPreset.Custom ? $" {o.CustomKbps} kb/s" : "")}{Environment.NewLine}Speed: {o.Speed}{Environment.NewLine}Originals: {(o.KeepOriginals ? "kept until deleted" : "deleted once the new file is in place")}", DateTime.Now);
             var c = await ReadyAsync(report, ct);
-            int ok = 0, failed = 0, skipped = 0;
+            int ok = 0, failed = 0, skipped = 0, waiting = 0;
             long saved = 0;
             var batch = new BatchClock(Jobs(rows, o));
             foreach (var r in rows)
             {
                 if (rows.IndexOf(r) is > 0 and var n) _batch.Remove(rows[n - 1]);
+                if (Waiting.HasAny) await Waiting.RefreshAsync(); // one that was playing may be free now
                 batch.Next();
                 BatchText = batch.Describe();
                 var own = For(r, o);
@@ -610,7 +694,7 @@ public sealed partial class CompressViewModel : ObservableObject
                 BatchText = batch.Describe();
                 var plan = r.Plan!;
                 var result = await c.EncodeAsync(plan, setting, own, Progress(r, batch), ct, _main.Run.KeepDates);
-                report.Row(result.Outcome switch { FileOutcome.Replaced => "OK", FileOutcome.Skipped => "SKIPPED", FileOutcome.Stopped => "STOPPED", _ => "FAILED" }, r.Name,
+                report.Row(result.Outcome switch { FileOutcome.Replaced => "OK", FileOutcome.Skipped => "SKIPPED", FileOutcome.Stopped => "STOPPED", FileOutcome.Waiting => "WAITING", _ => "FAILED" }, r.Name,
                     new FilePlan { Path = r.Path, TaskId = "compress", Action = FileAction.Rewrite, Why = $"Compress at {setting}", OutputPath = plan.OutputPath, Size = plan.Info.Size }, result.Output, result.SizeAfter, result.Message);
                 if (result.Outcome == FileOutcome.Stopped) { ShowPlan(r); throw new OperationCanceledException(); }
                 if (result.Ok)
@@ -618,12 +702,7 @@ public sealed partial class CompressViewModel : ObservableObject
                     ok++;
                     batch.Converted();
                     saved += plan.Info.Size - result.SizeAfter;
-                    r.Finished = true;
-                    StopWaiting([r]);
-                    r.Refresh();
-                    r.After = Format.Size(result.SizeAfter);
-                    r.State = "ok";
-                    r.Status = $"Done: {100 - 100.0 * result.SizeAfter / plan.Info.Size:0}% smaller";
+                    Done(r, result.SizeAfter);
                     if (result.KeptSubtitles.Count > 0)
                     {
                         _kept.AddRange(result.KeptSubtitles);
@@ -636,11 +715,41 @@ public sealed partial class CompressViewModel : ObservableObject
                         if (result.KeptRoot is { } root && !_main.Settings.KeptRoots.Contains(root, StringComparer.OrdinalIgnoreCase)) { _main.Settings.KeptRoots.Add(root); Save(); }
                     }
                 }
+                else if (result.WaitingRoot is { } held)
+                {
+                    waiting++;
+                    batch.Converted();
+                    Hold(r, result.Message);
+                    await Waiting.AddAsync(held);
+                }
                 else if (result.Outcome == FileOutcome.Skipped) { r.State = "warn"; r.Status = result.Message; skipped++; }
                 else { r.State = "err"; r.Status = result.Message; failed++; }
             }
-            Message = $"{Format.Plural(ok, "video")} compressed, {Format.Size(saved)} saved" + (skipped > 0 ? $" · {skipped} skipped" : "") + (failed > 0 ? $" · {failed} failed" : "") + ".";
+            Message = $"{Format.Plural(ok, "video")} compressed, {Format.Size(saved)} saved" + (waiting > 0 ? $" · {waiting} finished, waiting for the original to be free" : "") + (skipped > 0 ? $" · {skipped} skipped" : "") + (failed > 0 ? $" · {failed} failed" : "") + ".";
+            completed = true;
         });
+        if (Waiting.HasAny) await Waiting.RefreshAsync();
+        Refresh();
+        return completed;
+    }
+
+    private void Done(CompressRow r, long size)
+    {
+        r.Finished = true;
+        r.Held = false;
+        StopWaiting([r]);
+        r.After = Format.Size(size);
+        r.State = "ok";
+        r.Status = $"Done: {100 - 100.0 * size / r.Plan!.Info.Size:0}% smaller";
+        r.Refresh();
+    }
+
+    private void WaitingReplaced(string root, FinishedFile file, string? kept, long size)
+    {
+        if (Rows.FirstOrDefault(r => r.Held && MainWindowViewModel.SameFile(r.Path, r.Plan!.Info.Size, file.Original, file.OriginalSize)) is not { } row) return;
+        Done(row, size);
+        if (kept != null) { _kept.Add(kept); _keptBytes += file.OriginalSize; }
+        if (!IsBusy) Message = $"{row.Name} is in place now.";
         Refresh();
     }
 

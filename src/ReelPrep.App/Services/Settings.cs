@@ -33,6 +33,8 @@ public sealed class AppSettings
     public int KeepDays { get; set; } = 14;
     /// <summary>Folders where originals have been kept, so they can be listed and purged.</summary>
     public List<string> KeptRoots { get; set; } = [];
+    /// <summary>Folders where finished files wait for their original to be free (<see cref="ReelPrep.Core.Run.Finished"/>).</summary>
+    public List<string> FinishedRoots { get; set; } = [];
     /// <summary>Folders analyzed before (and when, UTC): their analysis comes back when ReelPrep opens, the folder is picked
     /// again, or the task changes, reading only new or changed files.</summary>
     public Dictionary<string, DateTime> AnalyzedFolders { get; set; } = new(StringComparer.OrdinalIgnoreCase);

@@ -62,9 +62,12 @@
         </Border>
 
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="16,14">
-            <Border Classes="banner blocker" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
-            </Border>
+            <StackPanel>
+                <v:WaitingBanner DataContext="{Binding Waiting}" />
+                <Border Classes="banner blocker" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
 
             <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*,1.1*" Margin="0,0,-10,0" IsEnabled="{Binding IsIdle}">
                 <RadioButton Classes="preset" GroupName="preset" IsChecked="{Binding IsSmall}">
@@ -187,6 +190,12 @@
                                                 <StackPanel Grid.Column="1"><TextBlock Text="{Binding Now}" /><TextBlock Classes="sub" Text="{Binding NowDetail}" /></StackPanel>
                                                 <StackPanel Grid.Column="2" Margin="0,0,12,0"><TextBlock Text="{Binding After}" /><TextBlock Classes="sub" Text="{Binding AfterDetail}" ToolTip.Tip="{Binding AfterDetail}" /></StackPanel>
                                                 <StackPanel Grid.Column="3"><TextBlock Text="{Binding Quality}" /><TextBlock Classes="sub" Text="{Binding QualityDetail}" /></StackPanel>
+                                                <Button Grid.Column="4" Classes="link" Content="Try again" VerticalAlignment="Top" IsVisible="{Binding CanRetry}"
+                                                        IsEnabled="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).IsIdle}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).RetryCommand}" CommandParameter="{Binding}" />
+                                                <Button Grid.Column="4" Classes="link" Content="Compress again" VerticalAlignment="Top" IsVisible="{Binding IsLeftOut}" ToolTip.Tip="Puts it back in the batch. Compressing twice costs some more quality and usually saves little."
+                                                        IsEnabled="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).IsIdle}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).AgainCommand}" CommandParameter="{Binding}" />
                                                 <Button Grid.Column="4" Classes="link" Content="Compare 30 sec" VerticalAlignment="Top" IsVisible="{Binding CanCompare}"
                                                         IsEnabled="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).IsIdle}"
                                                         Command="{Binding $parent[ItemsControl].((vm:CompressViewModel)DataContext).CompareCommand}" CommandParameter="{Binding}" />

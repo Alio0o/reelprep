@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ReelPrep.Core;
 using ReelPrep.Core.Run;
 using ReelPrep.Core.Subtitles;
 using ReelPrep.Core.Tasks;
@@ -73,8 +74,8 @@ public sealed partial class ResultsViewModel : ObservableObject
 
     private static void Sort(FolderRow f)
     {
-        f.Folders.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
-        f.Files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+        f.Folders.Sort((a, b) => NaturalOrder.Cmp.Compare(a.Name, b.Name));
+        f.Files.Sort((a, b) => NaturalOrder.Cmp.Compare(a.Name, b.Name));
         foreach (var sub in f.Folders) Sort(sub);
     }
 

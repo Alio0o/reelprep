@@ -208,7 +208,8 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             var temp = WorkFiles.Partial(work, plan.OutputPath);
             bool card = encoder.UsesCard(o.Encoder);
             progress?.Invoke("Compressing", 0);
-            var args = CompressArgs.Full(plan, s, encoder, card, temp, o.Speed);
+            var mark = CompressMark.Text(o.Preset, card ? $"{o.Speed} {CompressArgs.CardEffort(o.Speed, encoder.BestTune).Level}" : "processor");
+            var args = CompressArgs.Full(plan, s, encoder, card, temp, o.Speed, mark);
             report?.Command(path, ProcessRunner.Show(Ffmpeg, args));
             var reader = new Runner.FfmpegProgressReader(plan.Duration, estimate);
             var r = await ProcessRunner.RunAsync(Ffmpeg, args, line => { if (reader.Read(line) is { } pct) progress?.Invoke("Compressing", pct); }, ct: ct, workingDir: root);
@@ -220,6 +221,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             if (await Layout.EnsureAsync(tools, temp, ct) is { } order) return Failed("The new file didn't pass the check, so the original was kept: " + order);
             // The poster inside the video. Losing it is no reason to throw a good conversion away, but it is said.
             var cover = await CoverArt.CopyAsync(tools, plan.Info, temp, work, ct);
+            await CompressMark.WriteAsync(tools, temp, mark, ct);
             var made = await ProbeAsync(temp, ct);
             if (cover == null && made.Tracks.Count(t => t.AttachedPicture) != plan.Info.Tracks.Count(t => t.AttachedPicture)) cover = "it isn't in the new file";
             if (Check(plan, made) is { } problem) return Failed("The new file didn't pass the check, so the original was kept: " + problem);
@@ -233,12 +235,13 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
 
             ct.ThrowIfCancellationRequested();
             progress?.Invoke("Replacing", 100);
-            var kept = await Task.Run(() => SafeReplace.Swap(workspace.Base, workspace.Resolve(path), temp, workspace.Resolve(plan.OutputPath), o.KeepOriginals, DateTime.Now, keepDates), CancellationToken.None);
+            var kept = await Task.Run(() => Finished.Replace(workspace.Base, workspace.Resolve(path), temp, workspace.Resolve(plan.OutputPath), o.KeepOriginals, DateTime.Now, keepDates), CancellationToken.None);
             var files = loose.Any(c => c.Does) ? await Task.Run(() => LooseRunner.Apply(workspace, loose, o.KeepOriginals, DateTime.Now), CancellationToken.None) : null;
             return new FileResult(FileOutcome.Replaced, $"{Runner.Size(plan.Info.Size)} → {Runner.Size(size)}{(files is { Message.Length: > 0 } ? " · " + files.Message : "")}{(cover != null ? $" · the cover picture wasn't kept: {cover}" : "")}", plan.OutputPath, size, kept,
                 kept != null || files is { Kept.Count: > 0 } ? workspace.Base : null) { KeptSubtitles = files?.Kept ?? [] };
         }
         catch (OperationCanceledException) { return new FileResult(FileOutcome.Stopped, "Stopped. The original wasn't touched.", path, plan.Info.Size); }
+        catch (NotReplacedYetException ex) { return FileResult.Waits(ex, workspace.Base, path, plan.Info.Size); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ProbeException or InvalidOperationException or System.ComponentModel.Win32Exception) { return Failed(ex.Message); }
         finally { WorkFiles.DeleteRun(work); }
 

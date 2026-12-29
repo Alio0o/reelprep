@@ -256,7 +256,7 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     private IEnumerable<LibraryRow> Ordered(IEnumerable<LibraryRow> rows)
     {
-        var byName = rows.OrderBy(r => r.Name, Paths.Cmp);
+        var byName = rows.OrderBy(r => r.Name, NaturalOrder.Cmp);
         IEnumerable<LibraryRow> o = _sort switch
         {
             "Name" => byName, "Size" => byName.OrderByDescending(r => r.Size), "Saves" => byName.OrderByDescending(r => r.Saves), "Kbps" => byName.OrderByDescending(r => r.Kbps),

@@ -102,14 +102,14 @@ public static class Scanner
             folders++;
             try
             {
-                foreach (var sub in Directory.EnumerateDirectories(dir, "*", folderOptions).OrderByDescending(d => d, Paths.Cmp))
+                foreach (var sub in Directory.EnumerateDirectories(dir, "*", folderOptions).OrderByDescending(d => d, NaturalOrder.Cmp))
                 {
                     var name = Path.GetFileName(sub);
                     if (SkippedFolders.Contains(name)) continue;
                     if (IsOldScriptFolder(name)) { result.OldScriptFolders.Add(sub); continue; }
                     stack.Push(sub);
                 }
-                foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", options).OrderBy(f => f.Name, Paths.Cmp))
+                foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", options).OrderBy(f => f.Name, NaturalOrder.Cmp))
                 {
                     if (f.Name.EndsWith(Paths.PartialSuffix, StringComparison.OrdinalIgnoreCase)) { result.Partials.Add(f.FullName); continue; }
                     if (f.Name.StartsWith("._", StringComparison.Ordinal)) continue;
@@ -133,7 +133,7 @@ public static class Scanner
                 progress(new ScanProgress(folders, result.Files.Count, bytes, Path.GetRelativePath(root, dir) is "." ? "" : Path.GetRelativePath(root, dir), false));
             }
         }
-        result.Files.Sort((a, b) => Paths.Cmp.Compare(a.Rel, b.Rel));
+        result.Files.Sort((a, b) => NaturalOrder.Cmp.Compare(a.Rel, b.Rel));
         if (subtitles.Count > 0)
         {
             neighbours.UnionWith(result.Files.Select(f => f.Path));

@@ -48,6 +48,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RecentFolders.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentFolders));
         Activity.Add($"{DateTime.Now:HH:mm:ss}  ReelPrep {Installer.Version} ready.");
         InitProgress();
+        Waiting = new WaitingFilesViewModel(this);
+        Waiting.Replaced += WaitingReplaced;
         Compress = new CompressViewModel(this);
         Versions = new VersionsViewModel(this);
         Library = new LibraryViewModel(this);
@@ -56,6 +58,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // ---------- the start screen and the three features ----------
 
     public CompressViewModel Compress { get; }
+    public WaitingFilesViewModel Waiting { get; }
 
     public VersionsViewModel Versions { get; }
 
@@ -608,8 +611,30 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Log($"{ToolLocator.PackageName(t.Package)} {t.Version}: {Path.GetDirectoryName(t.Path)}");
         // Kept originals past their time go now.
         await System.Threading.Tasks.Task.Run(PurgeOldOriginals);
+        await Waiting.RefreshAsync();
         _started = true;
         BringBackAnalysis();
+    }
+
+    /// <summary>Rows of the last runs whose new file still waits.</summary>
+    private readonly List<FileRow> _waitingRows = [];
+
+    private void WaitingReplaced(string root, FinishedFile file, string? kept, long size)
+    {
+        Log($"{file.Name}: the original is free again, so the finished file took its place.");
+        if (_waitingRows.Find(r => SameFile(r.Plan.Path, r.Plan.Size, file.Original, file.OriginalSize)) is not { } row) return;
+        _waitingRows.Remove(row);
+        row.SetResult(new FileResult(FileOutcome.Replaced, "Replaced once the original was free.", file.Final, size, kept, kept == null ? null : root));
+        Results?.RefreshParents(row);
+        if (kept != null) { _runKept.Add(kept); _runKeptBytes += file.OriginalSize; RunKeptChanged(); }
+    }
+
+    /// <summary>Remembers a place where originals are kept, so they can be listed and purged.</summary>
+    internal void KeptAt(string root)
+    {
+        if (Settings.KeptRoots.Contains(root, StringComparer.OrdinalIgnoreCase)) return;
+        Settings.KeptRoots.Add(root);
+        Settings.Save();
     }
 
     private void PurgeOldOriginals()
@@ -799,6 +824,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var files = Results.ToRun();
         int others = files.RemoveAll(f => Compress.WillReplace(f.Plan.Path, f.Plan.Size));
         if (files.Count == 0) { Error = "These files are in the batch Compress is working on; run this once it has finished."; return; }
+        files.RemoveAll(f => Waiting.Has(f.Plan.Path));
+        if (files.Count == 0) { Error = "These files are finished already and wait until their originals are free."; return; }
         int header = files.Count(f => f.Plan.Action == FileAction.InPlace);
         int rewrite = files.Count(f => f.Plan.Action == FileAction.Rewrite);
         long written = files.Where(f => f.Plan.Action == FileAction.Rewrite).Sum(f => f.Plan.EstimatedSize);
@@ -846,13 +873,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         runner.Progress += OnRunProgress;
         runner.StepStarted += OnStepStarted;
         Log($"Running the {chain.ProseName} on {Format.Plural(files.Count, "file")}. Report: {report.Dir}");
-        int ok = 0, failed = 0, stopped = 0;
+        int ok = 0, failed = 0, stopped = 0, waiting = 0;
         string? keptRoot = null;
         try
         {
             foreach (var row in files)
             {
                 if (_cts.IsCancellationRequested) { row.SetResult(new FileResult(FileOutcome.Stopped, "Not started: the run was stopped.", row.Plan.Path, row.Plan.Size)); stopped++; continue; }
+                if (Waiting.HasAny) await Waiting.RefreshAsync();
                 FileStarted(row);
                 var result = await runner.RunFileAsync(row.Plan, _cts.Token);
                 _toReplace.Remove(row);
@@ -866,6 +894,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     _onlyAnalyzed = true;
                 }
                 if (result.Ok) ok++;
+                else if (result.WaitingRoot is { } place) { waiting++; _waitingRows.Add(row); Log($"{row.Name}: {result.Message}"); await Waiting.AddAsync(place); }
                 else if (result.Outcome == FileOutcome.Stopped) stopped++;
                 else if (result.Outcome == FileOutcome.Failed) { failed++; Log($"Failed: {row.Name}: {result.Message}"); }
                 if (result.KeptSubtitles.Count > 0)
@@ -899,7 +928,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Results.RefreshAll();
             ResultsChanged();
         }
-        LastRunText = $"{Format.Plural(ok, "file")} done" + (failed > 0 ? $", {failed} failed" : "") + (stopped > 0 ? $", {stopped} not done (stopped)" : "")
+        LastRunText = $"{Format.Plural(ok, "file")} done" + (waiting > 0 ? $", {waiting} finished but waiting for the original to be free" : "") + (failed > 0 ? $", {failed} failed" : "") + (stopped > 0 ? $", {stopped} not done (stopped)" : "")
                       + $" in {Format.Duration(DateTime.Now - start)}.";
         Log(LastRunText);
         if (failed > 0) Results.Filter = ResultFilter.Problems;

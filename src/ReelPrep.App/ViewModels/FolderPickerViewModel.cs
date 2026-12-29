@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ReelPrep.App.Services;
+using ReelPrep.Core;
 
 namespace ReelPrep.App.ViewModels;
 
@@ -189,7 +190,7 @@ public sealed partial class LocationNode : ObservableObject
                 ? NetShares.List(Name).Select(s => new LocationNode(s.Name, $@"\\{Name}\{s.Name}", LocationKind.Share, s.Remark, lazy: true)).ToList()
                 : new DirectoryInfo(Path!).EnumerateDirectories("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden })
                     .Where(d => !d.Name.StartsWith('.') && d.Name is not ("#recycle" or "@eaDir" or "#snapshot" or "$RECYCLE.BIN"))
-                    .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(d => d.Name, NaturalOrder.Cmp)
                     .Select(d => new LocationNode(d.Name, d.FullName, LocationKind.Folder, "", lazy: true)).ToList());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)

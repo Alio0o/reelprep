@@ -37,6 +37,12 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
   - Works in the background: the other features can be used meanwhile. Files it still has to do are left out of a
     Plex Direct Play run, and the other way round.
   - Keeps cover pictures, chapters and the file's dates.
+  - **A finished file is never lost.** If the original is in use (someone is watching it) or the NAS drops out, the new
+    file waits safely in `.reelprep\finished` and takes its place once it can, also after a restart. Plex Direct Play
+    does the same.
+  - **Knows its own work:** each new file says `ReelPrep 1.6.0 (compressed: Medium, Fast p4)` in its "writing
+    application" field, and cleaning tags leaves that in. Drop a whole series again and those are left out; you're
+    asked about them at the end.
   - Uses the NVIDIA graphics card (NVENC) when there is one, and recommends the processor (x265) when there isn't.
   - Keeps the audio and subtitles in your languages, one main track each plus commentaries; a film with none of your
     languages keeps its own. The new file is checked and read through before it takes the original's place. Originals are kept until you delete them, or deleted

@@ -205,6 +205,7 @@ internal static class Program
         vm.Activity.Clear(); // the tool lines show where they are installed on this PC
 
         Save(window, outDir, "20-home");
+        if (Environment.GetEnvironmentVariable("REELPREP_WAITING_SHOTS") == "1") return WaitingShots.Run(window, vm, outDir, Wait, (w, o, n) => Save(w, o, n));
         if (Environment.GetEnvironmentVariable("REELPREP_COMPRESS_SHOTS") is { Length: > 0 } films) return CompressShots(window, vm, films, outDir);
         if (Environment.GetEnvironmentVariable("REELPREP_LOOSE") is { Length: > 0 } loose) return LooseMode.Pictures(window, vm, loose, outDir, Save, Wait);
         if (Environment.GetEnvironmentVariable("REELPREP_LIBRARY") is { Length: > 0 } library) return LibraryShots.Run(window, vm, library, outDir, Save, Wait);

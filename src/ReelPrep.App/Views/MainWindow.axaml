@@ -260,6 +260,7 @@
                             <Button Grid.Column="2" Classes="primary" Content="Install…" Command="{Binding OpenToolsCommand}" Margin="12,0,0,0" />
                         </Grid>
                     </Border>
+                    <v:WaitingBanner DataContext="{Binding Waiting}" />
                     <Border Classes="banner" Background="{DynamicResource RpAccentSoft}" IsVisible="{Binding HasDirectWaiting}">
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                             <Path Classes="icon accent" Data="{StaticResource IconLibrary}" Margin="0,0,10,0" VerticalAlignment="Center" />

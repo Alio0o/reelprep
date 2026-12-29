@@ -49,7 +49,15 @@ public static class SafeReplace
         bool readOnly = Paths.ClearReadOnly(original);
 
         Write(root, new Entry("start", original, temp, final, aside, keepOriginal, now));
-        File.Move(original, aside);
+        try { File.Move(original, aside); }
+        catch (Exception)
+        {
+            // Nothing moved (the original is in use, say): say so, or a later clean-up would take this for a cut-short swap.
+            try { Write(root, new Entry("undone", original, temp, final, aside, keepOriginal, now)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            if (readOnly) Paths.SetReadOnly(original);
+            throw;
+        }
         try
         {
             Write(root, new Entry("aside", original, temp, final, aside, keepOriginal, now));
@@ -149,8 +157,8 @@ public static class SafeReplace
         if (!asideThere)
         {
             // Either the original never moved (nothing was replaced), or the swap had finished and only the last journal
-            // line is missing. A leftover new file is thrown away; it can be made again.
-            if (tempThere) { Paths.ClearReadOnly(e.Temp); File.Delete(e.Temp); }
+            // line is missing. A leftover new file is thrown away, unless it's a finished one that waits for its turn.
+            if (tempThere && !Finished.Holds(e.Temp)) { Paths.ClearReadOnly(e.Temp); File.Delete(e.Temp); }
             return File.Exists(e.Original) || File.Exists(e.Final)
                 ? $"Checked an interrupted replacement of {name}: the file is complete."
                 : $"Couldn't find {name} or its original after an interrupted replacement.";
