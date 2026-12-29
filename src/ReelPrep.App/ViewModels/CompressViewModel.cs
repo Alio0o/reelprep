@@ -153,13 +153,16 @@ public sealed partial class CompressViewModel : ObservableObject
 
     public bool TestQuality { get => _o.TestQuality; set { _o.TestQuality = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShowTestFirst)); Save(); } }
 
-    /// <summary>A season from one source: one test is enough. Only offered when there's more than one video.</summary>
+    /// <summary>Which videos get a test. Only offered when there's more than one video.</summary>
     public bool ShowTestFirst => Rows.Count > 1 && _o.TestQuality;
     public bool TestFirstOnly
     {
         get => _o.TestFirstOnly;
-        set { if (_o.TestFirstOnly == value) return; _o.TestFirstOnly = value; OnPropertyChanged(); SettingsChanged(); }
+        set { if (_o.TestFirstOnly == value) return; _o.TestFirstOnly = value; OnPropertyChanged(); OnPropertyChanged(nameof(TestIndex)); SettingsChanged(); }
     }
+    public IReadOnlyList<string> TestNames { get; } = ["Every video", "Only the first in each folder"];
+    /// <summary>The place in <see cref="TestNames"/>.</summary>
+    public int TestIndex { get => TestFirstOnly ? 1 : 0; set { if (value >= 0) TestFirstOnly = value == 1; } }
 
     private static readonly CompressSpeed[] Speeds = [CompressSpeed.Fast, CompressSpeed.Medium, CompressSpeed.Slow];
 
@@ -486,13 +489,21 @@ public sealed partial class CompressViewModel : ObservableObject
 
     private static void Begin(CompressRow r, string status) { r.State = "work"; r.Percent = 0; r.Status = status; }
 
+    private sealed record Tested(string Key, string? Folder, double Quality);
+    private readonly List<Tested> _tested = [];
+
     private async Task<Trial> TestRowAsync(Compressor c, CompressRow r, CancellationToken ct, BatchClock? batch = null)
     {
         if (r.Trial is { } known) return known;
         if (Share(r)) { ShowPlan(r); return r.Trial!; }
         Begin(r, "Testing quality");
-        var (best, _) = await c.TestAsync(r.Plan!, For(r, _o), Progress(r, batch), ct);
+        // Start from what fitted the video tested last with this preset, in the same folder if there is one.
+        var folder = Path.GetDirectoryName(r.Path);
+        var near = _tested.LastOrDefault(x => x.Key == Key(r) && string.Equals(x.Folder, folder, StringComparison.OrdinalIgnoreCase))
+                   ?? _tested.LastOrDefault(x => x.Key == Key(r));
+        var (best, _) = await c.TestAsync(r.Plan!, For(r, _o), Progress(r, batch), ct, near?.Quality);
         r.Trial = r.Measured[Key(r)] = best;
+        if (best.Setting.Kbps == null) _tested.Add(new(Key(r), folder, best.Setting.Quality));
         ShowPlan(r);
         return best;
     }
@@ -548,7 +559,7 @@ public sealed partial class CompressViewModel : ObservableObject
         if (!CanStart) return;
         var rows = Rows.Where(r => r is { Plan: not null, Finished: false }).ToList();
         if (_main.ConfirmDialog != null && !await _main.ConfirmDialog($"Compress {Format.Plural(rows.Count, "video")}?",
-                (_o.TestQuality ? (_o.TestFirstOnly && rows.Count > 1 ? "The first video is tested on short samples; the others like it use the same setting.\n" : "Each video is tested on short samples first, then the whole file is converted.\n") : "The whole files are converted without a quality test.\n")
+                (_o.TestQuality ? (_o.TestFirstOnly && rows.Count > 1 ? "The first video in each folder is tested on short samples; the others like it use the same setting.\n" : "Each video is tested on short samples first, then the whole file is converted.\n") : "The whole files are converted without a quality test.\n")
                 + "The new file is checked before it takes the original's place.\n\n"
                 + (_o.KeepOriginals ? "The originals are kept until you delete them with the button at the bottom (or for " + _main.Settings.KeepDays + " days)."
                                     : "The originals are deleted for good as soon as each new file is in place. This can't be undone."), "Start")) return;

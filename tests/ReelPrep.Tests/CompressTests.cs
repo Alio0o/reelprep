@@ -111,11 +111,11 @@ public class CompressPlanTests
     }
 
     /// <summary>A made-up film: the score falls and the bitrate shrinks as the quality number goes up.</summary>
-    private static (Trial Best, List<Trial> All) Search(PresetGoal goal, double scoreAt30, double kbpsAt30)
+    private static (Trial Best, List<Trial> All) Search(PresetGoal goal, double scoreAt30, double kbpsAt30, double perStep = 0.55)
     {
         var trials = new List<Trial>();
         while (QualitySearch.Next(goal, trials) is { } q)
-            trials.Add(new Trial(new(q), kbpsAt30 * Math.Exp(-0.13 * (q - 30)), scoreAt30 - 0.55 * (q - 30), 0));
+            trials.Add(new Trial(new(q), kbpsAt30 * Math.Exp(-0.13 * (q - 30)), scoreAt30 - perStep * (q - 30), 0));
         return (QualitySearch.Best(goal, trials), trials);
     }
 
@@ -128,6 +128,39 @@ public class CompressPlanTests
         var (best, all) = Search(PresetGoal.Of(CompressPreset.Medium), score, kbps);
         Assert.InRange(best.Score, 94.6, 95.8);
         Assert.InRange(all.Count, 1, QualitySearch.MostTrials);
+    }
+
+    /// <summary>The setting picked must really land on the score, in gentle and steep films, wherever the search starts, and starting near takes one trial.</summary>
+    [Theory]
+    [InlineData(CompressPreset.Medium, 0.35)]
+    [InlineData(CompressPreset.Medium, 0.45)]
+    [InlineData(CompressPreset.Medium, 0.55)]
+    [InlineData(CompressPreset.High, 0.3)]
+    [InlineData(CompressPreset.High, 0.5)]
+    public void Search_lands_on_the_score(CompressPreset preset, double perStep)
+    {
+        var goal = PresetGoal.Of(preset);
+        foreach (var fits in new[] { 26.0, 28, 30, 32, 34, 36 }) // the setting that gives exactly the wanted score
+        {
+            double at30 = goal.Score + perStep * (fits - 30);
+            foreach (var start in new[] { goal.StartQuality, fits - 1, fits + 1 })
+            {
+                var (best, all) = Search(goal with { StartQuality = start }, at30, 1800, perStep);
+                double real = at30 - perStep * (best.Setting.Quality - 30);
+                Assert.InRange(real, goal.Score - 0.2, goal.Score + 0.2);
+                Assert.InRange(best.VideoKbps / (1800 * Math.Exp(-0.13 * (best.Setting.Quality - 30))), 0.95, 1.05);
+                if (preset == CompressPreset.Medium && start != goal.StartQuality) Assert.Single(all);
+            }
+        }
+    }
+
+    [Fact]
+    public void Everyone_starts_with_every_video_tested()
+    {
+        Assert.False(new CompressOptions().TestFirstOnly);
+        Assert.False(System.Text.Json.JsonSerializer.Deserialize<CompressOptions>("""{"TestFirstOnly":true}""")!.TestFirstOnly); // saved before 1.5
+        var o = System.Text.Json.JsonSerializer.Serialize(new CompressOptions { TestFirstOnly = true });
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize<CompressOptions>(o)!.TestFirstOnly);
     }
 
     [Theory]

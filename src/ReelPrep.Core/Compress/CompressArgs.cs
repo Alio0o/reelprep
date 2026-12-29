@@ -158,8 +158,9 @@ public static class CompressArgs
 
     /// <summary>Compares two clips frame by frame; the scores go to <paramref name="log"/> (a bare name: a Windows path's colon breaks ffmpeg's filter syntax).</summary>
     /// <param name="real">Adds a second score, "neg", that gives nothing for sharpening: only for detail that is really there.</param>
+    /// <summary>Every second frame is scored: the same score within a few hundredths, in two thirds of the time.</summary>
     public static List<string> Measure(string encoded, string reference, string log, bool real = false) =>
         ["-hide_banner", "-nostdin", "-v", "error", "-i", encoded, "-i", reference, "-lavfi",
-         $"[0:v]format=yuv420p10le,setpts=N/24/TB[a];[1:v]format=yuv420p10le,setpts=N/24/TB[b];[a][b]libvmaf={(real ? "model='version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg':" : "")}log_fmt=json:log_path={log}:n_threads={Math.Clamp(Environment.ProcessorCount - 2, 2, 24)}",
+         $"[0:v]format=yuv420p10le,setpts=N/24/TB[a];[1:v]format=yuv420p10le,setpts=N/24/TB[b];[a][b]libvmaf=n_subsample=2:{(real ? "model='version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg':" : "")}log_fmt=json:log_path={log}:n_threads={Math.Clamp(Environment.ProcessorCount - 2, 2, 24)}",
          "-f", "null", "-"];
 }

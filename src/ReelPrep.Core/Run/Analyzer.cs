@@ -122,7 +122,9 @@ public sealed class ProbeCache
     private static readonly ConcurrentDictionary<string, ProbeCache> Caches = new();
     private readonly ConcurrentDictionary<string, Entry> _items;
     private readonly string _file;
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
+    private readonly Lock _saving = new();
+    /// <summary>Something is worth writing. "Last seen" alone counts once a day.</summary>
+    private volatile bool _changed;
 
     private sealed class Entry
     {
@@ -149,11 +151,15 @@ public sealed class ProbeCache
         try
         {
             if (!File.Exists(file)) return;
-            var text = File.ReadAllText(file);
-            if (text.Contains("\"Version\":2", StringComparison.Ordinal) && JsonSerializer.Deserialize<Stored>(text, Json) is { } stored)
-                foreach (var kv in stored.Items) _items[kv.Key] = kv.Value;
-            else if (JsonSerializer.Deserialize<Dictionary<string, MediaInfo>>(text, Json) is { } old) // before "last seen" dates
+            if (SavedJson.Start(file).Contains("\"Version\":2", StringComparison.Ordinal))
+            {
+                if (SavedJson.Read<Stored>(file) is { } stored) foreach (var kv in stored.Items) _items[kv.Key] = kv.Value;
+            }
+            else if (SavedJson.Read<Dictionary<string, MediaInfo>>(file) is { } old) // before "last seen" dates
+            {
                 foreach (var kv in old) _items[kv.Key] = new Entry { Info = kv.Value, Seen = DateTime.UtcNow };
+                _changed = true;
+            }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException) { }
     }
@@ -166,34 +172,36 @@ public sealed class ProbeCache
     public MediaInfo? Get(ScannedFile f)
     {
         if (!Enabled || !_items.TryGetValue(f.Path, out var e) || e.Info.Size != f.Size || e.Info.ModifiedUtc != f.ModifiedUtc) return null;
-        e.Seen = DateTime.UtcNow;
+        if (DateTime.UtcNow - e.Seen > TimeSpan.FromDays(1)) { e.Seen = DateTime.UtcNow; _changed = true; }
         return e.Info;
     }
 
     public MediaInfo Put(ScannedFile f, MediaInfo m)
     {
         _items[f.Path] = new Entry { Info = m, Seen = DateTime.UtcNow };
+        _changed = true;
         return m;
     }
 
-    public void Forget(string path) => _items.TryRemove(path, out _);
+    public void Forget(string path) { if (_items.TryRemove(path, out _)) _changed = true; }
 
     /// <summary>What was saved for the file, when it was the same size and age then (no file is looked at).</summary>
     public MediaInfo? Peek(string path, long size, DateTime modifiedUtc) =>
         Enabled && _items.TryGetValue(path, out var e) && e.Info.Size == size && (modifiedUtc == default || e.Info.ModifiedUtc == modifiedUtc) ? e.Info : null;
 
-    /// <summary>Removes what wasn't seen for <see cref="ForgetAfterDays"/> days (or before <paramref name="now"/> minus that), then writes the file.</summary>
+    /// <summary>Removes what wasn't seen for <see cref="ForgetAfterDays"/> days (or before <paramref name="now"/> minus that), then writes the file if anything changed.</summary>
     public void Save(DateTime? now = null)
     {
         var cutoff = (now ?? DateTime.UtcNow).AddDays(-ForgetAfterDays);
         foreach (var kv in _items)
-            if (kv.Value.Seen < cutoff) _items.TryRemove(kv.Key, out _);
-        try
+            if (kv.Value.Seen < cutoff && _items.TryRemove(kv.Key, out _)) _changed = true;
+        lock (_saving)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            File.WriteAllText(_file, JsonSerializer.Serialize(new Stored { Items = new(_items, StringComparer.OrdinalIgnoreCase) }, Json));
+            if (!_changed) return;
+            _changed = false;
+            try { SavedJson.Write(_file, new Stored { Items = new(_items, StringComparer.OrdinalIgnoreCase) }); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _changed = true; }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Forgets everything for every task (the next analysis reads every file again).</summary>

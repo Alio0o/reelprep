@@ -28,12 +28,12 @@ internal static class ProgressCheck
         return 0;
     }
 
-    /// <summary>REELPREP_BATCH=&lt;folder&gt;: compresses a folder as the Compress screen does, testing only the first video. Replaces the files in it.</summary>
+    /// <summary>REELPREP_BATCH=&lt;folder&gt;: compresses a folder as the Compress screen does; REELPREP_FIRSTONLY=1 tests only the first video. Replaces the files in it.</summary>
     public static int Batch(MainWindowViewModel vm, string folder)
     {
         vm.ConfirmDialog = (_, _, _) => Task.FromResult(true);
         var c = vm.Compress;
-        c.TestFirstOnly = true;
+        c.TestFirstOnly = Environment.GetEnvironmentVariable("REELPREP_FIRSTONLY") == "1";
         Wait(c.AddAsync([folder]));
         var run = c.StartCommand.ExecuteAsync(null);
         var seen = new HashSet<string>();

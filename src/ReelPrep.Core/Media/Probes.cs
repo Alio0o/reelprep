@@ -192,7 +192,7 @@ public static class FfprobeProbe
                     AttachedPicture = MkvMergeProbe.Long(disp, "attached_pic") == 1,
                     AttachmentName = Tag(tags, "filename"),
                     AttachmentMime = Tag(tags, "mimetype"),
-                    TagKeys = tagKeys,
+                    TagKeys = Run.SharedNames.Of(tagKeys),
                 });
             }
         }

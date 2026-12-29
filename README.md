@@ -30,7 +30,8 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
   - **Speed** (NVIDIA cards): Fast (p4), Medium (p5, about 2% smaller, nearly twice as long) or Slow (p7, about 5% smaller, a little over twice as long). Same quality. A film is always converted in one piece.
   - **Checks every new file against the original** before replacing it: every moment of picture and sound over the whole
     length, the places a player can jump to, and that sound and picture lie side by side in the file. If anything is off, the original stays.
-  - **Test only the first video**: for a season from one source, the others use the first one's quality setting.
+  - **Every video gets its own test**, so each episode of a season gets the setting that fits it. To save that time, test
+    only the first in each folder: the others then use its setting.
   - Shows how long the whole list still takes and when it ends, from the pace of the videos already done.
   - Works in the background: the other features can be used meanwhile. Files it still has to do are left out of a
     Plex Direct Play run, and the other way round.

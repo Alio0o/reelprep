@@ -27,7 +27,7 @@ public static partial class SubtitleReader
     {
         try
         {
-            if (File.Exists(CacheFile) && JsonSerializer.Deserialize<Dictionary<string, Saved>>(File.ReadAllText(CacheFile)) is { } d)
+            if (File.Exists(CacheFile) && Run.SavedJson.Read<Dictionary<string, Saved>>(CacheFile) is { } d)
                 return new(d, StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException) { }
@@ -40,8 +40,7 @@ public static partial class SubtitleReader
         _changed = false;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(CacheFile)!);
-            File.WriteAllText(CacheFile, JsonSerializer.Serialize(new Dictionary<string, Saved>(Cache.Value)));
+            Run.SavedJson.Write(CacheFile, new Dictionary<string, Saved>(Cache.Value));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }

@@ -46,7 +46,8 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
 
     // ---------- finding the setting ----------
 
-    public async Task<(Trial Best, List<Trial> All)> TestAsync(CompressPlan plan, CompressOptions o, ProgressHandler? progress, CancellationToken ct)
+    /// <param name="startAt">The quality setting that fitted a similar video: starting there usually takes one trial instead of three.</param>
+    public async Task<(Trial Best, List<Trial> All)> TestAsync(CompressPlan plan, CompressOptions o, ProgressHandler? progress, CancellationToken ct, double? startAt = null)
     {
         var dir = NewWorkDir();
         try
@@ -63,12 +64,15 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             }
             var goal = PresetGoal.Of(o.Preset);
             goal = goal with { CapKbps = (int)Math.Min(goal.CapKbps * plan.SizeShare, plan.SourceVideoKbps > 0 ? plan.SourceVideoKbps * 0.9 : double.MaxValue) };
+            if (startAt is { } s) goal = goal with { StartQuality = Math.Clamp(s, QualitySearch.Lowest, QualitySearch.Highest) };
             while (QualitySearch.Next(goal, trials) is { } q)
             {
                 progress?.Invoke($"Testing sample {trials.Count + 1}", 20 + trials.Count * 20);
                 trials.Add(await TryAsync(plan, new(q), o, dir, reference, ct));
             }
-            return (QualitySearch.Best(goal, trials), trials);
+            var best = QualitySearch.Best(goal, trials);
+            report?.ToolOutput(plan.Info.Path, string.Create(CultureInfo.InvariantCulture, $"Picked {best.Setting}: about {best.VideoKbps:0} kb/s, score {best.Score:0.0}"));
+            return (best, trials);
         }
         finally { DeleteDir(dir); }
     }

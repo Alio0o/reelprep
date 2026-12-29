@@ -32,7 +32,9 @@ public sealed class CompressOptions
     public EncoderChoice Encoder { get; set; } = EncoderChoice.Auto;
     /// <summary>On the graphics card: quick, or slower for a slightly smaller file of the same quality.</summary>
     public CompressSpeed Speed { get; set; } = CompressSpeed.Fast;
-    /// <summary>In a batch, test the first video only and use its setting for the others like it (a season from one source).</summary>
+    /// <summary>In a batch, test the first video of each folder only and use its setting for the others like it. Off: every video gets
+    /// its own test, as episodes differ a lot. Saved under a new name in 1.5, so that everyone starts with every video tested.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("TestFirstInFolder")]
     public bool TestFirstOnly { get; set; }
     /// <summary>Encode short samples first and measure them against the original, to pick the setting and show what is lost.</summary>
     public bool TestQuality { get; set; } = true;

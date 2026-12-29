@@ -150,6 +150,7 @@ internal static class Program
         }
         if (args.Length == 2 && args[0] == "--analyze")
             return AnalyzeOnly(Path.GetFullPath(args[1]));
+        if (args.Length == 1 && args[0] == "--memory") return MemoryMode.Run();
         if (args.Length >= 2 && args[0] == "--originals")
             return OriginalsMode.Run(Path.GetFullPath(args[1]), args[2..]);
         if (args.Length >= 2 && args[0] == "--assess") return AssessMode.Run(args[1..]);

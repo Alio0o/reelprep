@@ -138,8 +138,8 @@
                                 </Button.Flyout>
                             </Button>
                         </StackPanel>
-                        <CheckBox Content="Test quality before converting" IsChecked="{Binding TestQuality}" ToolTip.Tip="About a minute per video. Finds the smallest setting that keeps the quality, and shows how much is lost. Off: goes straight to the whole file with the usual setting." />
-                        <CheckBox Content="Test only the first video" IsChecked="{Binding TestFirstOnly}" IsVisible="{Binding ShowTestFirst}" ToolTip.Tip="For a season from one source: the first video is tested, and the others use the same quality setting without a test. A video with a different size or format still gets its own test." />
+                        <CheckBox Content="Test quality before converting" IsChecked="{Binding TestQuality}" ToolTip.Tip="Usually half a minute to a minute per video. Finds the smallest setting that keeps the quality, and shows how much is lost. Off: goes straight to the whole file with the usual setting." />
+                        <ComboBox ItemsSource="{Binding TestNames}" SelectedIndex="{Binding TestIndex}" MinWidth="210" IsVisible="{Binding ShowTestFirst}" ToolTip.Tip="Every video: each one gets the setting that fits it. Dark, quiet and busy episodes need different ones, so this gives the best size and an even quality.&#10;Only the first in each folder: saves the time of the other tests; they use the first one's setting. A video with a different size or format still gets its own test." />
                     </WrapPanel>
                     <WrapPanel ItemSpacing="22">
                         <RadioButton GroupName="originals" Content="Keep the originals until I delete them" IsChecked="{Binding KeepOriginals}" />
