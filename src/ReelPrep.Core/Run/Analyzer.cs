@@ -59,6 +59,7 @@ public static class Analyzer
         });
         foreach (var s in chain.Steps) ProbeCache.For(s.Task.Id).Save();
         SubtitleReader.Save();
+        Memory.GiveBackSoon();
         result.Plans.AddRange(plans.Select(p => p!));
         return result;
     }
@@ -160,6 +161,7 @@ public sealed class ProbeCache
                 foreach (var kv in old) _items[kv.Key] = new Entry { Info = kv.Value, Seen = DateTime.UtcNow };
                 _changed = true;
             }
+            Memory.GiveBackSoon();
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NotSupportedException) { }
     }
