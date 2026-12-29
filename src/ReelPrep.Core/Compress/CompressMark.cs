@@ -1,22 +1,34 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using ReelPrep.Core.Media;
 using ReelPrep.Core.Tools;
 
 namespace ReelPrep.Core.Compress;
 
 /// <summary>
-/// How a video that Compress made is recognised later: "ReelPrep 1.6.0 (compressed: Medium, Fast p4)" in the file's
-/// "writing application" field, where HandBrake and others put their name too. It isn't a tag, so cleaning tags leaves it.
+/// How a video that Compress made is recognised later: "ReelPrep (Lavf63.16.100: Medium, Fast p4)" in the file's
+/// "writing application" field, where HandBrake and others put their name too (Windows shows it as Tool name). It names
+/// the ffmpeg that did the work, as ffmpeg itself would. It isn't a tag, so cleaning tags leaves it.
 /// </summary>
 public static partial class CompressMark
 {
     private const int Look = 256 << 10;
 
     /// <param name="how">The effort, e.g. "Fast p4" or "processor".</param>
-    public static string Text(CompressPreset preset, string how) =>
-        $"ReelPrep {typeof(CompressMark).Assembly.GetName().Version?.ToString(3)} (compressed: {preset}, {how})";
+    /// <param name="ffmpeg">From <see cref="FfmpegNameAsync"/>.</param>
+    public static string Text(string ffmpeg, CompressPreset preset, string how) => $"ReelPrep ({ffmpeg}: {preset}, {how})";
 
-    [GeneratedRegex(@"ReelPrep [\d.]+ \(compressed: ([\w ,.]+)\)")] private static partial Regex Pattern();
+    /// <summary>"Lavf63.16.100": the name this ffmpeg writes in the files it makes. Just "ffmpeg" when it doesn't say.</summary>
+    public static async Task<string> FfmpegNameAsync(ToolSet tools, CancellationToken ct) =>
+        NameIn((await ProcessRunner.RunAsync(tools.PathOf(ToolId.Ffmpeg), ["-hide_banner", "-version"], ct: ct)).Output);
+
+    internal static string NameIn(string version) =>
+        Libavformat().Match(version) is { Success: true } m ? $"Lavf{m.Groups[1].Value}.{m.Groups[2].Value}.{m.Groups[3].Value}" : "ffmpeg";
+
+    [GeneratedRegex(@"libavformat\s+(\d+)\.\s*(\d+)\.\s*(\d+)")] private static partial Regex Libavformat();
+
+    // 1.6.0 wrote "ReelPrep 1.6.0 (compressed: Medium, Fast p4)".
+    [GeneratedRegex(@"ReelPrep (?:[\d.]+ \(compressed|\((?:Lavf[\d.]+|ffmpeg)): ([\w ,.]+)\)")] private static partial Regex Pattern();
 
     /// <summary>The whole mark, or null. Reads a little of the file's start and end, where that field is.</summary>
     public static string? Read(string path)
@@ -55,6 +67,18 @@ public sealed partial class CompressHistory
     private readonly Dictionary<long, string> _sizes = [];
 
     [GeneratedRegex("^\"OK\",.*?\"Rewrite\",\"((?:[^\"]|\"\")*)\",.*?,\"\\d+\",\"(\\d+)\",\"[^\"]*(?:\"\"[^\"]*)*\"$")] private static partial Regex Done();
+
+    private static readonly Lazy<CompressHistory> Here = new(() => Load(Paths.DataDir));
+
+    /// <summary>
+    /// "Medium, Fast p4" when Compress made this file: by the mark inside it, or (made by 1.5 or older) the day, by the
+    /// reports on this PC. Null when it didn't. Reads a little of the file.
+    /// </summary>
+    public static string? MadeHere(MediaInfo info)
+    {
+        if (!info.IsMatroska || info.Video.FirstOrDefault() is not { } v || Codecs.Key(v.Codec) != "hevc") return null;
+        return CompressMark.Read(info.Path) is { } mark ? CompressMark.SettingsOf(mark) : Here.Value.Find(info.Size);
+    }
 
     public static CompressHistory Load(string dataDir)
     {

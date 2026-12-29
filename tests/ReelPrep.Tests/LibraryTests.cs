@@ -25,6 +25,17 @@ public class LibraryTests
     private static Priority Alone(MediaInfo i, Trial? t = null) { var a = Judge(i, false, t); Assessor.Rank([a]); return a.Priority; }
 
     [Fact]
+    public void What_Compress_made_is_left_alone_however_big()
+    {
+        var big = Video(@"X:\Films\Grainy (2020).mkv", 120, 9000);
+        Assert.NotEqual(Priority.Leave, Alone(big));
+        var a = Assessor.Assess(big, false, new CompressOptions(), CompressPreset.High, new PlexCheckOptions(), made: "Ultra, Fast p4");
+        Assessor.Rank([a]);
+        Assert.Equal((Priority.Leave, 0L), (a.Priority, a.Saves));
+        Assert.Contains("compressed by ReelPrep (Ultra, Fast p4)", a.Why);
+    }
+
+    [Fact]
     public void Length_and_bitrate_count_not_size_alone()
     {
         // The same 3 GB: a long film is already tight, a short one is generous.

@@ -370,6 +370,14 @@ public sealed partial class LibraryViewModel : ObservableObject
             Files = [.. infos.Select(i => new LibraryFile { Path = i.Path, Size = i.Size, ModifiedUtc = i.ModifiedUtc, Loose = loose.GetValueOrDefault(i.Path).Does, LooseToCheck = loose.GetValueOrDefault(i.Path).Check })],
         };
         if ((_report ?? LibraryReport.Load(Folder)) is { } earlier) report.TakeOver(earlier);
+        // Which ones Compress made is written in the files themselves, so it's known without any report.
+        var ask = report.Files.Zip(infos).Where(x => x.First.Made == null).ToList();
+        if (ask.Count > 0)
+        {
+            Stage = "Looking for videos ReelPrep compressed before";
+            await Parallel.ForEachAsync(ask, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (x, token) =>
+                x.First.Made = await Task.Run(() => CompressHistory.MadeHere(x.Second), token) ?? "");
+        }
         var compress = _main.Settings.CompressWaiting.Select(w => w.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var direct = _main.Settings.DirectWaiting.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var f in report.Files) (f.ToCompress, f.ToDirect) = (f.ToCompress && compress.Contains(f.Path), f.ToDirect && direct.Contains(f.Path));
@@ -429,14 +437,14 @@ public sealed partial class LibraryViewModel : ObservableObject
             var info = _infos[f];
             bool episode = Assessor.IsEpisode(f.Path, info.DurationSeconds, files.Count);
             var preset = episode ? s.LibraryEpisodePreset : s.LibraryFilmPreset;
-            return f.Facts = Assessor.Assess(info, episode, s.Compress, preset, _main.PlexCheck, f.File!.Trials?.GetValueOrDefault(preset));
+            return f.Facts = Assessor.Assess(info, episode, s.Compress, preset, _main.PlexCheck, f.File!.Trials?.GetValueOrDefault(preset), made: string.IsNullOrEmpty(f.File.Made) ? null : f.File.Made);
         }).ToList();
         // The tested episodes speak for the others of the season, when they agree.
-        var tested = facts.Where(a => a is { IsEpisode: true, Trial: not null }).ToList();
+        var tested = facts.Where(a => a is { IsEpisode: true, Trial: not null, Made: null }).ToList();
         if (tested.Count > 0 && !Assessor.Disagree([.. tested.Select(a => a.SavesShare)]))
         {
             var average = Assessor.Average([.. tested.Select(a => a.Trial!)]);
-            foreach (var f in files.Where(f => f.Facts is { IsEpisode: true, Trial: null, Plan: not null } a && tested.Any(t => t.Plan!.Kind == a.Plan!.Kind)))
+            foreach (var f in files.Where(f => f.Facts is { IsEpisode: true, Trial: null, Plan: not null, Made: null } a && tested.Any(t => t.Plan!.Kind == a.Plan!.Kind)))
                 f.Facts = Assessor.Assess(_infos[f], true, s.Compress, f.Facts!.Preset, _main.PlexCheck, average, shared: true);
         }
         Assessor.Rank([.. files.Select(f => f.Facts!)]);

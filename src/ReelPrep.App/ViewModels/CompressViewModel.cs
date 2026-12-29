@@ -444,7 +444,7 @@ public sealed partial class CompressViewModel : ObservableObject
         {
             var plan = CompressPlan.Make(await InfoAsync(compressor, r.Path), _o);
             r.Plan = plan;
-            r.Already = await Task.Run(() => MadeHere(plan.Info));
+            r.Already = await Task.Run(() => CompressHistory.MadeHere(plan.Info));
             if (Waiting.Has(r.Path)) Hold(r, "Finished already: it takes the original's place as soon as that is free.");
             r.Now = Format.Size(plan.Info.Size);
             r.NowDetail = $"{Pixels(plan.Video.Width, plan.Video.Height)} {Codecs.Friendly(plan.Video.Codec)}{(plan.Video.IsHdr ? " HDR" : "")} · {plan.SourceVideoKbps:N0} kb/s";
@@ -453,15 +453,6 @@ public sealed partial class CompressViewModel : ObservableObject
         catch (Exception ex) when (Expected(ex)) { r.Now = ""; r.State = "err"; r.Status = ex.Message; }
         r.Refresh();
         Refresh();
-    }
-
-    private static readonly Lazy<CompressHistory> History = new(() => CompressHistory.Load(Paths.DataDir));
-
-    /// <summary>Did Compress make this file? By the mark inside it, or (made by 1.5 or older) by the reports on this PC.</summary>
-    private static string? MadeHere(MediaInfo info)
-    {
-        if (!info.IsMatroska || info.Video.FirstOrDefault() is not { } v || Codecs.Key(v.Codec) != "hevc") return null;
-        return CompressMark.Read(info.Path) is { } mark ? CompressMark.SettingsOf(mark) : History.Value.Find(info.Size) is { } day ? day : null;
     }
 
     private static void Hold(CompressRow r, string status)

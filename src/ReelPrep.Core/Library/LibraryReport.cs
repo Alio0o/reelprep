@@ -21,6 +21,8 @@ public sealed class LibraryFile
     public bool ToDirect { get; set; }
     /// <summary>The file isn't the one that was checked any more (it was compressed, or moved).</summary>
     public bool Changed { get; set; }
+    /// <summary>How Compress made this file ("Medium, Fast p4"); empty: it didn't; null: not looked at yet.</summary>
+    public string? Made { get; set; }
 }
 
 /// <summary>The last check of a folder. Kept on this PC (%LOCALAPPDATA%\ReelPrep\library), never next to the videos.</summary>
@@ -59,6 +61,6 @@ public sealed class LibraryReport
         var old = earlier.Files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
         foreach (var f in Files)
             if (old.TryGetValue(f.Path, out var o) && o.Size == f.Size && o.ModifiedUtc == f.ModifiedUtc)
-                (f.Trials, f.ToCompress, f.ToDirect) = (o.Trials, o.ToCompress, o.ToDirect);
+                (f.Trials, f.ToCompress, f.ToDirect, f.Made) = (o.Trials, o.ToCompress, o.ToDirect, o.Made);
     }
 }

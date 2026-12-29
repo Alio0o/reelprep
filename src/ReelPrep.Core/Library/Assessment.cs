@@ -17,6 +17,8 @@ public sealed class Assessment
     public CompressPlan? Plan { get; init; }
     /// <summary>Already about as small as its picture allows: compressing it again would only cost quality.</summary>
     public bool Lean { get; init; }
+    /// <summary>How Compress made this file ("Medium, Fast p4"), or null. Then it's done: compressing it again would cost quality.</summary>
+    public string? Made { get; init; }
     public double VideoKbps { get; init; }
     public long SizeAfter { get; init; }
     /// <summary>Measured on samples of this file, or of others in its season; null: worked out from the numbers only.</summary>
@@ -27,13 +29,14 @@ public sealed class Assessment
 
     public string Path => Info.Path;
     public long Size => Info.Size;
-    public long Saves => Lean || Plan == null ? 0 : Math.Max(0, Size - SizeAfter);
+    public long Saves => Lean || Made != null || Plan == null ? 0 : Math.Max(0, Size - SizeAfter);
     public double SavesShare => Size > 0 ? (double)Saves / Size : 0;
     public bool WorthIt => Priority is Priority.High or Priority.Medium or Priority.Low;
 
     public string Why => Priority switch
     {
         Priority.Unknown => "The video's size or length can't be read",
+        Priority.Leave when Made != null => $"Already compressed by ReelPrep ({Made})",
         Priority.Leave when Lean => "Already small for its length and picture; compressing it again would only cost quality",
         Priority.Leave => "Compressing it would save too little to be worth it",
         _ => (Trial == null ? "Estimated" : TrialShared ? "From tests of this season" : $"Tested: {Trial.Score:0}/100")
@@ -73,18 +76,18 @@ public static partial class Assessor
         return equal <= usual ? equal : Math.Min(PresetGoal.Of(preset).CapKbps * p.SizeShare, usual * Math.Pow(equal / usual, 0.2));
     }
 
-    public static Assessment Assess(MediaInfo info, bool episode, CompressOptions options, CompressPreset preset, PlexCheckOptions plex, Trial? trial = null, bool shared = false)
+    public static Assessment Assess(MediaInfo info, bool episode, CompressOptions options, CompressPreset preset, PlexCheckOptions plex, Trial? trial = null, bool shared = false, string? made = null)
     {
         var issues = PlexRules.Issues(info, plex);
         CompressPlan? plan = null;
         try { plan = CompressPlan.Make(info, options); } catch (ProbeException) { }
         if (plan == null || plan.SourceVideoKbps <= 0)
-            return new Assessment { Info = info, IsEpisode = episode, Preset = preset, PlexIssues = issues, Priority = Priority.Unknown };
+            return new Assessment { Info = info, IsEpisode = episode, Preset = preset, PlexIssues = issues, Made = made, Priority = Priority.Unknown };
         // Lean stays lean whatever a test says: a test compares with this file, not with what it was made from.
         bool lean = EqualKbps(plan) <= UsualKbps(preset) * plan.SizeShare * 1.25;
         return new Assessment
         {
-            Info = info, IsEpisode = episode, Preset = preset, Plan = plan, Lean = lean, VideoKbps = plan.SourceVideoKbps, PlexIssues = issues,
+            Info = info, IsEpisode = episode, Preset = preset, Plan = plan, Lean = lean, Made = made, VideoKbps = plan.SourceVideoKbps, PlexIssues = issues,
             Trial = trial, TrialShared = shared, SizeAfter = plan.EstimateSize(trial?.VideoKbps ?? ExpectedKbps(plan, preset)),
         };
     }

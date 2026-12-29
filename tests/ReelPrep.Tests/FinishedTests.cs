@@ -62,8 +62,10 @@ public sealed class FinishedTests : IDisposable
         var original = Make(@"A.mkv", "old");
         var temp = Make(@".reelprep\working\x-1\A.mkv", "new");
         var open = new FileStream(original, FileMode.Open, FileAccess.Read, FileShare.Read);
-        _ = Task.Run(async () => { await Task.Delay(300); open.Dispose(); });
-        Finished.Replace(_root, original, temp, original, keepOriginal: false, DateTime.Now);
+        Assert.Throws<NotReplacedYetException>(() => Finished.Replace(_root, original, temp, original, keepOriginal: false, DateTime.Now));
+        // Its own thread: a busy PC may be slow to start a task.
+        new Thread(() => { Thread.Sleep(300); open.Dispose(); }).Start();
+        Finished.Try(_root, Assert.Single(Finished.List(_root)), DateTime.Now, TimeSpan.FromSeconds(60));
         Assert.Equal("new", File.ReadAllText(original));
     }
 
@@ -94,6 +96,18 @@ public sealed class FinishedTests : IDisposable
         Assert.NotEqual(0, NaturalOrder.Cmp.Compare("E1", "E01"));
         foreach (var f in wanted) Make(f, "x");
         Assert.Equal(wanted, Core.Scan.Scanner.Scan(_root).Files.Select(f => f.Rel));
+    }
+
+    [Theory]
+    [InlineData("ReelPrep (Lavf63.16.100: Medium, Fast p4)", "Medium, Fast p4")]
+    [InlineData("ReelPrep (ffmpeg: High, processor)", "High, processor")]
+    [InlineData("ReelPrep 1.6.0 (compressed: Medium, Fast p4)", "Medium, Fast p4")]
+    [InlineData("Lavf63.16.100", null)]
+    [InlineData("HandBrake 1.9.0 2024120100", null)]
+    public void Every_form_of_the_mark_is_read(string text, string? settings)
+    {
+        var mark = CompressMark.Read(Make("m.mkv", "...." + text + "...."));
+        Assert.Equal(settings, mark == null ? null : CompressMark.SettingsOf(mark));
     }
 
     [Fact]
@@ -134,8 +148,9 @@ public sealed class CompressMarkTests(MediaFixture media)
         Assert.Null(CompressMark.Read(film)); // still the original
         Finished.Try(r.WaitingRoot!, Assert.Single(Finished.List(r.WaitingRoot!)), DateTime.Now);
         var mark = CompressMark.Read(film);
-        Assert.Matches(@"^ReelPrep \d+\.\d+\.\d+ \(compressed: Medium, (Fast p\d|processor)\)$", mark);
+        Assert.Matches(@"^ReelPrep \(Lavf\d+\.\d+\.\d+: Medium, (Fast p\d|processor)\)$", mark);
 
+        Assert.Equal(CompressMark.SettingsOf(mark!), CompressHistory.MadeHere(await c.ProbeAsync(film, default))); // no report needed
         // Taking out a track rewrites the file with MKVToolNix; converting sound does it with ffmpeg; tags are cleaned in place.
         async Task Run(TaskChain chain, FileAction expected)
         {

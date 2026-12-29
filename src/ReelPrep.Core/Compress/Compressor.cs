@@ -208,7 +208,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             var temp = WorkFiles.Partial(work, plan.OutputPath);
             bool card = encoder.UsesCard(o.Encoder);
             progress?.Invoke("Compressing", 0);
-            var mark = CompressMark.Text(o.Preset, card ? $"{o.Speed} {CompressArgs.CardEffort(o.Speed, encoder.BestTune).Level}" : "processor");
+            var mark = CompressMark.Text(await CompressMark.FfmpegNameAsync(tools, ct), o.Preset, card ? $"{o.Speed} {CompressArgs.CardEffort(o.Speed, encoder.BestTune).Level}" : "processor");
             var args = CompressArgs.Full(plan, s, encoder, card, temp, o.Speed, mark);
             report?.Command(path, ProcessRunner.Show(Ffmpeg, args));
             var reader = new Runner.FfmpegProgressReader(plan.Duration, estimate);
