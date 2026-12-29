@@ -31,7 +31,7 @@ public static partial class JumpTest
             if (at > places[i] + 0.5 || places[i] - at > farthest) { problems[i] = $"a jump to {At(places[i])} ends up at {At(at)}."; return; }
             var there = await PicturesAsync(ffmpeg, original, video, at, token);
             // An even picture (black, a fade) looks like any other; an original that can't be read there says nothing.
-            if (there.Count > 0 && there.Max(Contrast) > 4 && there.Max(p => Alike(p, picture)) < (video.IsHdr ? 0.7 : 0.85))
+            if (there.Count > 0 && there.Max(Contrast) > 4 && !there.Any(p => Same(p, picture, video.IsHdr)))
             { problems[i] = $"a jump to {At(places[i])} shows another picture than the original."; return; }
             if (audio is { } a) shifts[i] = Shift(await SoundAsync(ffmpeg, original, $"0:{a}", places[i], token), await SoundAsync(ffmpeg, made, "0:a:0", places[i], token));
         });
@@ -77,6 +77,13 @@ public static partial class JumpTest
         double mean = p.Average(b => (double)b);
         return Math.Sqrt(p.Average(b => (b - mean) * (b - mean)));
     }
+
+    /// <summary>Whether two pictures show the same thing. Even ones (black just before a scene starts) have nothing in them to
+    /// line up, so for those it goes by their brightness.</summary>
+    internal static bool Same(byte[] original, byte[] made, bool hdr) =>
+        Contrast(original) <= 4 && Contrast(made) <= 4
+            ? Math.Abs(original.Average(b => (double)b) - made.Average(b => (double)b)) < (hdr ? 40 : 12)
+            : Alike(original, made) >= (hdr ? 0.7 : 0.85);
 
     /// <summary>1 for the same picture, whatever its brightness; about 0 for unrelated ones.</summary>
     internal static double Alike(byte[] a, byte[] b)

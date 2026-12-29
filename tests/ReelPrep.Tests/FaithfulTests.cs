@@ -79,4 +79,25 @@ public sealed class FaithfulTests(MediaFixture media)
         Assert.Contains("another picture", await Jump("other.mkv"));
         Assert.Contains("no place to jump to", await Faithful.CompareAsync(media.Tools, P("a.mkv"), 0, [1], P("coarse.mkv"), default, newPicture: true));
     }
+
+    [Fact]
+    public async Task Jumping_to_black_just_before_a_scene_is_fine_but_black_instead_of_the_scene_is_not()
+    {
+        Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var dir = Directory.CreateDirectory(Path.Join(Path.GetDirectoryName(media.Source)!, "black")).FullName;
+        string P(string n) => Path.Join(dir, n);
+        async Task Ffmpeg(params string[] a) { var r = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg), ["-v", "error", "-y", .. a]); Assert.True(r.Ok, r.Errors); }
+        // Every second: black for its first quarter, then a picture. Each jump point is on the last black picture before the scene.
+        string Film(string black) => $"testsrc2=s=320x180:r=24:d=48,drawbox=c={black}:t=fill:enable='lt(mod(n,24),6)'";
+        string[] Encode(string name) => ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-sc_threshold", "0", "-force_key_frames", "expr:eq(mod(n,24),5)", P(name)];
+        await Ffmpeg(["-f", "lavfi", "-i", Film("black"), .. Encode("a.mkv")]);
+        await Ffmpeg(["-f", "lavfi", "-i", Film("0x030303"), .. Encode("good.mkv")]);
+        await Ffmpeg(["-f", "lavfi", "-i", Film("white"), .. Encode("white.mkv")]);
+        await Ffmpeg(["-f", "lavfi", "-i", "color=black:s=320x180:r=24:d=48", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-sc_threshold", "0", "-force_key_frames", "expr:eq(mod(n,24),12)", P("allblack.mkv")]);
+        var film = (await Core.Media.FfprobeProbe.ProbeAsync(media.Tools.PathOf(ToolId.Ffprobe), P("a.mkv"))).Video.Single();
+        Task<string?> Jump(string made) => JumpTest.RunAsync(media.Tools, P("a.mkv"), film, null, P(made), 48, Faithful.Gap, default);
+        Assert.Null(await Jump("good.mkv"));
+        Assert.Contains("another picture", await Jump("white.mkv"));
+        Assert.Contains("another picture", await Jump("allblack.mkv"));
+    }
 }
