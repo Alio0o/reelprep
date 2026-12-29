@@ -1,7 +1,8 @@
 # ReelPrep
 
-**Tidy a video library for Plex: keep the audio and subtitles you want, clean up names and tags, and convert audio
-Plex has to transcode. On your PC, a USB disk or a NAS share. No cloud, no account.**
+**Get a video library ready for Plex: make every file play without transcoding, shrink the ones that are bigger than
+they need to be, keep the audio and subtitles you want, and tidy the rest. On your PC, a USB disk or a NAS share. No
+cloud, no account.**
 
 ReelPrep reads every video in a folder, shows you exactly what it would change in each file and each track, and only
 then does it. It's careful with your files: a new file is written in a working folder of its own, checked against the plan,
@@ -35,6 +36,7 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
   - Shows how long the whole list still takes and when it ends, from the pace of the videos already done.
   - Works in the background: the other features can be used meanwhile. Files it still has to do are left out of a
     Plex Direct Play run, and the other way round.
+  - Keeps cover pictures, chapters and the file's dates.
   - Uses the NVIDIA graphics card (NVENC) when there is one, and recommends the processor (x265) when there isn't.
   - Keeps the audio and subtitles in your languages, one main track each plus commentaries; a film with none of your
     languages keeps its own. The new file is checked and read through before it takes the original's place. Originals are kept until you delete them, or deleted
@@ -97,7 +99,7 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
     pass, interlaced video is deinterlaced, AVI and other old containers become MKV, and the result is checked before
     it replaces the original.
 
-  ![Plex Direct Play after Analyze: the files that would still transcode, and why](docs/images/7-plex-direct-play.png)
+  ![Plex Direct Play after Analyze: what each file needs, before anything is changed](docs/images/7-plex-direct-play.png)
 
 - **Cleaner** (any video file)
   - Keeps the audio in the languages you pick and the subtitles in the languages you pick (English by default; tick
