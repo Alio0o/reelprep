@@ -28,6 +28,27 @@ internal static class ProgressCheck
         return 0;
     }
 
+    /// <summary>REELPREP_BATCH=&lt;folder&gt;: compresses a folder as the Compress screen does, testing only the first video. Replaces the files in it.</summary>
+    public static int Batch(MainWindowViewModel vm, string folder)
+    {
+        vm.ConfirmDialog = (_, _, _) => Task.FromResult(true);
+        var c = vm.Compress;
+        c.TestFirstOnly = true;
+        Wait(c.AddAsync([folder]));
+        var run = c.StartCommand.ExecuteAsync(null);
+        var seen = new HashSet<string>();
+        while (!run.IsCompleted)
+        {
+            Dispatcher.UIThread.RunJobs();
+            foreach (var r in c.Rows) if (seen.Add($"{r.Name}: {r.Status} | {r.After} | {r.QualityDetail}")) Console.WriteLine($"{DateTime.Now:HH:mm:ss} {r.Name}: {r.Status} | {r.After} | {r.QualityDetail}");
+            Thread.Sleep(50);
+        }
+        Wait(run);
+        foreach (var r in c.Rows) Console.WriteLine($"END {r.Name}: {r.Status} | {r.Now} -> {r.After} | {r.Quality} {r.QualityDetail}");
+        Console.WriteLine(c.Error + c.Message);
+        return 0;
+    }
+
     private static void Wait(Task t)
     {
         while (!t.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }

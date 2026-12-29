@@ -73,6 +73,28 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
         finally { DeleteDir(dir); }
     }
 
+    /// <summary>
+    /// What this video's own size comes to with a setting found on another one of its season. The same quality takes a
+    /// different bitrate in every episode, so the other's bitrate says little. Quick: samples are encoded but not scored.
+    /// </summary>
+    public async Task<Trial> SizeAsync(CompressPlan plan, Trial other, CompressOptions o, ProgressHandler? progress, CancellationToken ct)
+    {
+        if (other.Setting.Kbps != null) return other;
+        var dir = NewWorkDir();
+        try
+        {
+            progress?.Invoke("Checking its size", 20);
+            var file = Path.Join(dir, "size.mkv");
+            await RunAsync(CompressArgs.Samples(plan, encoder, CompressArgs.Pieces(plan.Duration), other.Setting, encoder.UsesCard(o.Encoder), o.Speed, file), plan, "check the size", dir, ct);
+            var length = (await ProbeAsync(file, ct)).DurationSeconds;
+            if (length <= 0) return other;
+            var own = other with { VideoKbps = new FileInfo(file).Length / 125.0 / length };
+            report?.ToolOutput(plan.Info.Path, string.Create(CultureInfo.InvariantCulture, $"Own size at {own.Setting}: {own.VideoKbps:0} kb/s (the tested video: {other.VideoKbps:0} kb/s)"));
+            return own;
+        }
+        finally { DeleteDir(dir); }
+    }
+
     private async Task<string> ReferenceAsync(CompressPlan plan, IReadOnlyList<(double, double)> pieces, string dir, CancellationToken ct)
     {
         var file = Path.Join(dir, "ref.mkv");

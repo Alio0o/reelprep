@@ -129,7 +129,14 @@ public static class CompressArgs
 
     /// <summary>Short pieces from all over the film (after the opening, before the end credits), joined without loss, in
     /// the size and colours the new file will have. Every test encode is made from it and measured against it.</summary>
-    public static List<string> Reference(CompressPlan p, EncoderInfo enc, IReadOnlyList<(double Start, double Length)> pieces, string target)
+    public static List<string> Reference(CompressPlan p, EncoderInfo enc, IReadOnlyList<(double Start, double Length)> pieces, string target) =>
+        [.. Joined(p, enc, pieces), "-c:v", "ffv1", "-level", "3", "-slices", "16", "-g", "1", "-f", "matroska", target];
+
+    /// <summary>The same pieces, encoded with a setting straight away.</summary>
+    public static List<string> Samples(CompressPlan p, EncoderInfo enc, IReadOnlyList<(double Start, double Length)> pieces, EncodeSetting s, bool card, CompressSpeed speed, string target) =>
+        [.. Joined(p, enc, pieces), .. Encoder(s, enc, card, speed), "-an", "-f", "matroska", target];
+
+    private static List<string> Joined(CompressPlan p, EncoderInfo enc, IReadOnlyList<(double Start, double Length)> pieces)
     {
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error" };
         bool heavy = enc.GraphicsCard && p.Video.Height > 1088;
@@ -137,7 +144,7 @@ public static class CompressArgs
         var filters = Filters(p, enc);
         var graph = string.Concat(pieces.Select((_, i) => $"[{i}:{p.Video.Id}]{filters},settb=AVTB,setpts=PTS-STARTPTS[v{i}];"))
                     + string.Concat(pieces.Select((_, i) => $"[v{i}]")) + $"concat=n={pieces.Count}:v=1:a=0[v]";
-        a.AddRange(["-filter_complex", graph, "-map", "[v]", "-fps_mode", "passthrough", "-c:v", "ffv1", "-level", "3", "-slices", "16", "-g", "1", "-f", "matroska", target]);
+        a.AddRange(["-filter_complex", graph, "-map", "[v]", "-fps_mode", "passthrough"]);
         return a;
     }
 

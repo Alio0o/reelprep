@@ -217,6 +217,31 @@ public class CompressRunTests(MediaFixture media)
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(big)!, "*" + Core.Paths.PartialSuffix));
     }
 
+    /// <summary>A season's first video can need far more bits than the others for the same quality; they mustn't be judged by its size.</summary>
+    [Fact]
+    public async Task A_quieter_episode_is_judged_by_its_own_size()
+    {
+        Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var dir = Directory.CreateDirectory(Path.Join(media.Copy(), "sizes")).FullName;
+        async Task<string> Film(string name, string source)
+        {
+            var file = Path.Join(dir, name);
+            var r = await Core.Tools.ProcessRunner.RunAsync(media.Tools.PathOf(Core.Tools.ToolId.Ffmpeg),
+                ["-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", file]);
+            Assert.True(r.Ok, r.Errors);
+            return file;
+        }
+        var c = new Compressor(media.Tools, await EncoderCheck.DetectAsync(media.Tools, default));
+        var o = new CompressOptions();
+        var busy = CompressPlan.Make(await c.ProbeAsync(await Film("busy.mkv", "testsrc2=s=640x360:r=24:d=20,noise=alls=40:allf=t"), default), o);
+        var quiet = CompressPlan.Make(await c.ProbeAsync(await Film("quiet.mkv", "testsrc2=s=640x360:r=24:d=20"), default), o);
+        var first = await c.SizeAsync(busy, new Trial(new EncodeSetting(30), 0, 95, 90), o, null, default);
+        var other = await c.SizeAsync(quiet, first, o, null, default);
+        Assert.True(other.VideoKbps < first.VideoKbps / 2, $"{first.VideoKbps:0} and {other.VideoKbps:0} kb/s");
+        Assert.Equal((first.Setting, first.Score), (other.Setting, other.Score));
+        Assert.Equal(first with { Setting = new(0, 2000) }, await c.SizeAsync(quiet, first with { Setting = new(0, 2000) }, o, null, default));
+    }
+
     [Fact]
     public async Task Stopping_leaves_nothing_behind()
     {

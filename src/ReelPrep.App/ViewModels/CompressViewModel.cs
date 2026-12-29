@@ -26,6 +26,8 @@ public sealed partial class CompressRow(string path) : ObservableObject
     public CompressPreset? Suggested { get; set; }
     /// <summary>The trial was measured on another video of the batch.</summary>
     public bool TrialShared { get; set; }
+    /// <summary>A shared trial whose bitrate was measured on this video itself.</summary>
+    public bool Sized { get; set; }
     public bool Finished { get; set; }
 
     [ObservableProperty] public partial string Now { get; set; } = "Reading…";
@@ -237,7 +239,7 @@ public sealed partial class CompressViewModel : ObservableObject
     private void SettingsChanged()
     {
         Save();
-        foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { r.Trial = r.Measured.GetValueOrDefault(Key(r)); r.TrialShared = false; }
+        foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { r.Trial = r.Measured.GetValueOrDefault(Key(r)); r.TrialShared = r.Sized = false; }
         foreach (var r in Rows.Where(r => !r.Finished && !r.IsWorking)) { Share(r); ShowPlan(r); }
     }
 
@@ -263,7 +265,11 @@ public sealed partial class CompressViewModel : ObservableObject
             r.After = "about " + Format.Size(p.EstimateSize(t.VideoKbps));
             r.Quality = r.TrialShared ? $"about {t.Score:0}/100" : $"{t.Score:0}/100";
             r.QualityDetail = r.TrialShared ? "from the first video's test" : $"about {t.Lost:0.#}% lost · {t.VideoKbps:N0} kb/s";
-            if (TooSmallToHelp(p, t)) { r.State = "warn"; r.Status = "Already small: compressing it saves little"; }
+            if (!TooSmallToHelp(p, t)) return;
+            // The tested video's bitrate says little about this one's size: that's checked before it's skipped.
+            if (r.TrialShared && t.Setting.Kbps == null && !r.Sized) { r.After = "Checked first"; return; }
+            r.State = "warn";
+            r.Status = "Already small: compressing it saves little";
         }
         else
         {
@@ -580,6 +586,13 @@ public sealed partial class CompressViewModel : ObservableObject
                     {
                         var t = await TestRowAsync(c, r, ct, batch);
                         setting = t.Setting;
+                        if (r.TrialShared && !r.Sized && TooSmallToHelp(r.Plan!, t))
+                        {
+                            Begin(r, "Checking its size");
+                            t = r.Trial = await c.SizeAsync(r.Plan!, t, own, Progress(r, batch), ct);
+                            r.Sized = true;
+                            ShowPlan(r);
+                        }
                         if (TooSmallToHelp(r.Plan!, t)) { r.Status = "Skipped: already small, compressing it saves little"; skipped++; continue; }
                     }
                 }
