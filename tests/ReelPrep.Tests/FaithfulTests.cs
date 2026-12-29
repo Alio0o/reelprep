@@ -56,48 +56,18 @@ public sealed class FaithfulTests(MediaFixture media)
         Assert.NotNull(Faithful.Jumps(Every(2, 0, 100), [], newPicture: true));
     }
 
-    /// <summary>The faults a viewer meets when jumping around, each made on purpose.</summary>
+    /// <summary>What makes jumping around go wrong, made on purpose: too few places to jump to. (Sound written far from its picture: see CoverArtTests.)</summary>
     [Fact]
-    public async Task Jumping_finds_what_a_viewer_would()
+    public async Task A_new_file_with_few_places_to_jump_to_is_refused()
     {
         Assert.True(media.Missing == null, "Needs " + media.Missing);
         var dir = Directory.CreateDirectory(Path.Join(Path.GetDirectoryName(media.Source)!, "jumps")).FullName;
         string P(string n) => Path.Join(dir, n);
         async Task Ffmpeg(params string[] a) { var r = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg), ["-v", "error", "-y", .. a]); Assert.True(r.Ok, r.Errors); }
-        // A picture and a sound that are different at every moment.
-        await Ffmpeg("-f", "lavfi", "-i", "mandelbrot=s=320x180:r=24:end_pts=1500", "-f", "lavfi", "-i", "anoisesrc=d=60:a=0.4:seed=5,lowpass=f=600,volume='0.3+0.7*abs(sin(t*t))':eval=frame",
-            "-t", "60", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "48", "-c:a", "ac3", P("a.mkv"));
-        await Ffmpeg("-i", P("a.mkv"), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-g", "48", "-c:a", "aac", P("good.mkv"));
+        await Ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=40", "-f", "lavfi", "-i", "sine=d=40", "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-c:a", "ac3", P("a.mkv"));
+        await Ffmpeg("-i", P("a.mkv"), "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-c:a", "aac", P("good.mkv"));
         await Ffmpeg("-i", P("a.mkv"), "-c:v", "libx264", "-preset", "ultrafast", "-g", "250", "-sc_threshold", "0", "-c:a", "aac", P("coarse.mkv"));
-        await Ffmpeg("-i", P("a.mkv"), "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-c:a", "aac", "-af", "adelay=300:all=1", "-t", "60", P("late.mkv"));
-        await Ffmpeg("-i", P("a.mkv"), "-vf", "hflip", "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-c:a", "copy", P("other.mkv"));
-        var film = (await Core.Media.FfprobeProbe.ProbeAsync(media.Tools.PathOf(ToolId.Ffprobe), P("a.mkv"))).Video.Single();
-        Task<string?> Jump(string made) => JumpTest.RunAsync(media.Tools, P("a.mkv"), film, 1, P(made), 60, Faithful.Gap, default);
-        Assert.Null(await Jump("good.mkv"));
-        Assert.Contains("ends up at", await Jump("coarse.mkv"));
-        Assert.Contains("ms off", await Jump("late.mkv"));
-        Assert.Contains("another picture", await Jump("other.mkv"));
+        Assert.Null(await Faithful.CompareAsync(media.Tools, P("a.mkv"), 0, [1], P("good.mkv"), default, newPicture: true));
         Assert.Contains("no place to jump to", await Faithful.CompareAsync(media.Tools, P("a.mkv"), 0, [1], P("coarse.mkv"), default, newPicture: true));
-    }
-
-    [Fact]
-    public async Task Jumping_to_black_just_before_a_scene_is_fine_but_black_instead_of_the_scene_is_not()
-    {
-        Assert.True(media.Missing == null, "Needs " + media.Missing);
-        var dir = Directory.CreateDirectory(Path.Join(Path.GetDirectoryName(media.Source)!, "black")).FullName;
-        string P(string n) => Path.Join(dir, n);
-        async Task Ffmpeg(params string[] a) { var r = await ProcessRunner.RunAsync(media.Tools.PathOf(ToolId.Ffmpeg), ["-v", "error", "-y", .. a]); Assert.True(r.Ok, r.Errors); }
-        // Every second: black for its first quarter, then a picture. Each jump point is on the last black picture before the scene.
-        string Film(string black) => $"testsrc2=s=320x180:r=24:d=48,drawbox=c={black}:t=fill:enable='lt(mod(n,24),6)'";
-        string[] Encode(string name) => ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-sc_threshold", "0", "-force_key_frames", "expr:eq(mod(n,24),5)", P(name)];
-        await Ffmpeg(["-f", "lavfi", "-i", Film("black"), .. Encode("a.mkv")]);
-        await Ffmpeg(["-f", "lavfi", "-i", Film("0x030303"), .. Encode("good.mkv")]);
-        await Ffmpeg(["-f", "lavfi", "-i", Film("white"), .. Encode("white.mkv")]);
-        await Ffmpeg(["-f", "lavfi", "-i", "color=black:s=320x180:r=24:d=48", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-sc_threshold", "0", "-force_key_frames", "expr:eq(mod(n,24),12)", P("allblack.mkv")]);
-        var film = (await Core.Media.FfprobeProbe.ProbeAsync(media.Tools.PathOf(ToolId.Ffprobe), P("a.mkv"))).Video.Single();
-        Task<string?> Jump(string made) => JumpTest.RunAsync(media.Tools, P("a.mkv"), film, null, P(made), 48, Faithful.Gap, default);
-        Assert.Null(await Jump("good.mkv"));
-        Assert.Contains("another picture", await Jump("white.mkv"));
-        Assert.Contains("another picture", await Jump("allblack.mkv"));
     }
 }

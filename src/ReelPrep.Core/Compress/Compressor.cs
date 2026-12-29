@@ -221,9 +221,6 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             if (Check(plan, made) is { } problem) return Failed("The new file didn't pass the check, so the original was kept: " + problem);
             if (made.Chapters < plan.Info.Chapters) return Failed($"The new file didn't pass the check, so the original was kept: it has {made.Chapters} chapters instead of {plan.Info.Chapters}.");
             if (await Faithful.CompareAsync(tools, path, plan.Video.Id, [.. plan.Audio.Select(a => a.Track.Id)], temp, ct, newPicture: true) is { } different) return Failed("The new file isn't like the original, so the original was kept: " + different);
-            progress?.Invoke("Trying jumps", 100);
-            if (await JumpTest.RunAsync(tools, path, plan.Video, plan.Audio.Count > 0 ? plan.Audio[0].Track.Id : null, temp, plan.Video.DurationSeconds > 0 ? Math.Min(plan.Video.DurationSeconds, plan.Duration) : plan.Duration, Faithful.Gap, ct) is { } jump)
-                return Failed("Jumping around in the new file went wrong, so the original was kept: " + jump);
             // Read it through: a file that replaces a film must be readable to its last second.
             var read = await ProcessRunner.RunAsync(Ffmpeg, ["-v", "error", "-nostdin", "-i", temp, "-map", "0:v", "-map", "0:a?", "-c", "copy", "-f", "null", "-"], ct: ct);
             if (!read.Ok || read.Errors.Length > 0) return Failed("Reading the new file through found a problem, so the original was kept: " + LastLines(read));

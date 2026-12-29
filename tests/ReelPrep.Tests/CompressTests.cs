@@ -217,6 +217,22 @@ public class CompressRunTests(MediaFixture media)
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(big)!, "*" + Core.Paths.PartialSuffix));
     }
 
+    /// <summary>Films as they come: black just before scenes, and sound that goes on long after the last picture. Neither is a fault.</summary>
+    [Fact]
+    public async Task Black_moments_and_sound_after_the_last_picture_are_no_fault()
+    {
+        Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var film = Path.Join(Directory.CreateDirectory(Path.Join(media.Copy(), "odd")).FullName, "Odd Film (2020).mkv");
+        var made = await Core.Tools.ProcessRunner.RunAsync(media.Tools.PathOf(Core.Tools.ToolId.Ffmpeg),
+            ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=30,noise=alls=30:allf=t,drawbox=c=black:t=fill:enable='lt(mod(n,48),12)'", "-f", "lavfi", "-i", "sine=d=50",
+             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "4", "-c:a", "ac3", film]);
+        Assert.True(made.Ok, made.Errors);
+        var c = new Compressor(media.Tools, await EncoderCheck.DetectAsync(media.Tools, default));
+        var o = new CompressOptions();
+        var r = await c.EncodeAsync(CompressPlan.Make(await c.ProbeAsync(film, default), o), new EncodeSetting(32), o, null, default);
+        Assert.True(r.Outcome == FileOutcome.Replaced, r.Message);
+    }
+
     /// <summary>A season's first video can need far more bits than the others for the same quality; they mustn't be judged by its size.</summary>
     [Fact]
     public async Task A_quieter_episode_is_judged_by_its_own_size()

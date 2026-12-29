@@ -255,9 +255,6 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             bool newPicture = plan.Tracks.Any(c => c.Track.Id == picture.Id && c.Action == TrackAction.Convert);
             if (ffmpeg && await Faithful.CompareAsync(tools, plan.Path, picture.Id, sound, target, ct, newPicture) is { } different)
                 return (new FileResult(FileOutcome.Failed, "The new file isn't like the original, so the original was kept: " + different, row.Path, row.Size), null);
-            // A copied picture keeps the original's jump points, however far apart those are. mkvmerge only copies: a few places will do.
-            if (await JumpTest.RunAsync(tools, plan.Path, picture, sound.Count > 0 ? sound[0] : null, target, plan.Info.DurationSeconds, newPicture ? Faithful.Gap : double.MaxValue, ct, jumps: ffmpeg ? 24 : 6) is { } jump)
-                return (new FileResult(FileOutcome.Failed, "Jumping around in the new file went wrong, so the original was kept: " + jump, row.Path, row.Size), null);
         }
         return (null, new Checked(check.Message, after.DurationSeconds));
     }

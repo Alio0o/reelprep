@@ -20,9 +20,6 @@ internal static class FaithfulMode
             var plan = CompressPlan.Make(info, new CompressOptions());
             var wrong = await Faithful.CompareAsync(tools, files[i], plan.Video.Id, [.. plan.Audio.Select(a => a.Track.Id)], files[i + 1], default, newPicture: true);
             Console.WriteLine($"  whole file: {wrong ?? "fine"} ({watch.Elapsed.TotalSeconds:0.0} s)");
-            var jump = await JumpTest.RunAsync(tools, files[i], plan.Video, plan.Audio.Count > 0 ? plan.Audio[0].Track.Id : null, files[i + 1], plan.Duration, Faithful.Gap, default);
-            Console.WriteLine($"  jumps: {jump ?? "fine"}");
-            wrong ??= jump;
             if (wrong != null) bad++;
             Console.WriteLine($"{(wrong == null ? "same" : "DIFFERENT: " + wrong)} ({watch.Elapsed.TotalSeconds:0.0} s): {Path.GetFileName(files[i + 1])}");
         }
