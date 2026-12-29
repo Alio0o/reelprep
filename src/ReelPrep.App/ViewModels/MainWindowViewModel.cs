@@ -524,12 +524,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void NotifySections() => Notify(nameof(AudioOn), nameof(CleanerOn), nameof(SubtitlesOn), nameof(ConvertVideo),
         nameof(VideoSummary), nameof(AudioSummary), nameof(SubtitlesSummary), nameof(LooseSubtitlesNote), nameof(CleanerSummary));
 
-    public IReadOnlyList<string> VideoFormats { get; } = ["H.264 (plays everywhere, browsers too)", "H.265 (smaller; some browsers transcode it)"];
-
-    public int VideoFormatIndex
+    /// <summary>What video Plex can't play is converted to: H.264, or H.265.</summary>
+    public bool ToH264
     {
-        get => (int)PlexCheck.VideoFormat;
-        set { PlexCheck.VideoFormat = (VideoFormat)Math.Clamp(value, 0, 1); OptionsChanged(); }
+        get => PlexCheck.VideoFormat == VideoFormat.H264;
+        set { PlexCheck.VideoFormat = value ? VideoFormat.H264 : VideoFormat.Hevc; OptionsChanged(); Notify(nameof(ToH264)); }
     }
 
     public bool FlagStyledSubtitles
@@ -554,13 +553,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public bool KeepOriginals
     {
         get => Run.KeepOriginals;
-        set { Run.KeepOriginals = value; SaveRun(); Notify(nameof(DeleteOriginals), nameof(OriginalsText), nameof(SummaryDetail)); }
-    }
-
-    public bool DeleteOriginals
-    {
-        get => !Run.KeepOriginals;
-        set => KeepOriginals = !value;
+        set { Run.KeepOriginals = value; SaveRun(); Notify(nameof(KeepOriginals), nameof(OriginalsText), nameof(SummaryDetail)); }
     }
 
     public IReadOnlyList<string> ReadThroughModes { get; } = ["Off", "Local and USB drives only", "Always (also network shares)"];
@@ -1166,7 +1159,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (await OptionsDialog(this))
         {
             Settings.Save();
-            Notify(nameof(OriginalsText), nameof(KeepOriginals), nameof(DeleteOriginals), nameof(ReadThroughIndex), nameof(ReadThroughHint));
+            Notify(nameof(OriginalsText), nameof(KeepOriginals), nameof(ReadThroughIndex), nameof(ReadThroughHint));
         }
     }
 

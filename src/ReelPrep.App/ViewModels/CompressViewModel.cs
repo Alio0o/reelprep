@@ -136,14 +136,14 @@ public sealed partial class CompressViewModel : ObservableObject
         }
     }
 
-    /// <summary>0: graphics card when there is one; 1: processor.</summary>
-    public int EncoderIndex
+    /// <summary>The graphics card when there is one, or always the processor.</summary>
+    public bool UseCard
     {
-        get => _o.Encoder == EncoderChoice.Processor ? 1 : 0;
+        get => _o.Encoder != EncoderChoice.Processor;
         set
         {
-            var e = value == 1 ? EncoderChoice.Processor : EncoderChoice.Auto;
-            if (value < 0 || e == _o.Encoder) return;
+            if (value == UseCard) return;
+            var e = value ? EncoderChoice.Auto : EncoderChoice.Processor;
             _o.Encoder = e;
             OnPropertyChanged();
             ShowEncoder();
@@ -158,11 +158,9 @@ public sealed partial class CompressViewModel : ObservableObject
     public bool TestFirstOnly
     {
         get => _o.TestFirstOnly;
-        set { if (_o.TestFirstOnly == value) return; _o.TestFirstOnly = value; OnPropertyChanged(); OnPropertyChanged(nameof(TestIndex)); SettingsChanged(); }
+        set { if (_o.TestFirstOnly == value) return; _o.TestFirstOnly = value; OnPropertyChanged(); OnPropertyChanged(nameof(TestEvery)); SettingsChanged(); }
     }
-    public IReadOnlyList<string> TestNames { get; } = ["Every video", "Only the first in each folder"];
-    /// <summary>The place in <see cref="TestNames"/>.</summary>
-    public int TestIndex { get => TestFirstOnly ? 1 : 0; set { if (value >= 0) TestFirstOnly = value == 1; } }
+    public bool TestEvery { get => !TestFirstOnly; set => TestFirstOnly = !value; }
 
     private static readonly CompressSpeed[] Speeds = [CompressSpeed.Fast, CompressSpeed.Medium, CompressSpeed.Slow];
 
@@ -188,9 +186,8 @@ public sealed partial class CompressViewModel : ObservableObject
     public bool KeepOriginals
     {
         get => _o.KeepOriginals;
-        set { if (_o.KeepOriginals == value) return; _o.KeepOriginals = value; OnPropertyChanged(); OnPropertyChanged(nameof(ReplaceDirectly)); Save(); }
+        set { if (_o.KeepOriginals == value) return; _o.KeepOriginals = value; OnPropertyChanged(); Save(); }
     }
-    public bool ReplaceDirectly { get => !_o.KeepOriginals; set => KeepOriginals = !value; }
 
     public string AudioText => Language.Labels(_o.AudioLanguages);
     public string SubtitleText => _o.SubtitleLanguages.Count == 0 ? "None" : Language.Labels(_o.SubtitleLanguages);

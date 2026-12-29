@@ -106,13 +106,10 @@
 
             <Border Grid.Row="2" Background="{DynamicResource RpPanel}" CornerRadius="8" Padding="14,8" Margin="0,12" IsEnabled="{Binding IsIdle}">
                 <StackPanel Spacing="4">
-                    <WrapPanel ItemSpacing="22">
+                    <WrapPanel ItemSpacing="22" LineSpacing="4">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Classes="secondary" Text="Convert with" VerticalAlignment="Center" />
-                            <ComboBox SelectedIndex="{Binding EncoderIndex}" MinWidth="150">
-                                <ComboBoxItem Content="Graphics card" />
-                                <ComboBoxItem Content="Processor" />
-                            </ComboBox>
+                            <ToggleSwitch IsChecked="{Binding UseCard}" OnContent="Graphics card" OffContent="Processor" ToolTip.Tip="Graphics card: many times faster. Processor: works on every PC." />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanPickSpeed}">
                             <TextBlock Classes="secondary" Text="Speed" VerticalAlignment="Center" />
@@ -138,12 +135,11 @@
                                 </Button.Flyout>
                             </Button>
                         </StackPanel>
-                        <CheckBox Content="Test quality before converting" IsChecked="{Binding TestQuality}" ToolTip.Tip="Usually half a minute to a minute per video. Finds the smallest setting that keeps the quality, and shows how much is lost. Off: goes straight to the whole file with the usual setting." />
-                        <ComboBox ItemsSource="{Binding TestNames}" SelectedIndex="{Binding TestIndex}" MinWidth="210" IsVisible="{Binding ShowTestFirst}" ToolTip.Tip="Every video: each one gets the setting that fits it. Dark, quiet and busy episodes need different ones, so this gives the best size and an even quality.&#10;Only the first in each folder: saves the time of the other tests; they use the first one's setting. A video with a different size or format still gets its own test." />
-                    </WrapPanel>
-                    <WrapPanel ItemSpacing="22">
-                        <RadioButton GroupName="originals" Content="Keep the originals until I delete them" IsChecked="{Binding KeepOriginals}" />
-                        <RadioButton GroupName="originals" Content="Replace directly (originals are deleted)" IsChecked="{Binding ReplaceDirectly}" />
+                        <StackPanel Orientation="Horizontal" Spacing="14">
+                            <CheckBox Content="Test quality before converting" IsChecked="{Binding TestQuality}" ToolTip.Tip="Usually half a minute to a minute per video. Finds the smallest setting that keeps the quality, and shows how much is lost. Off: goes straight to the whole file with the usual setting." />
+                            <ToggleSwitch IsChecked="{Binding TestEvery}" OnContent="Every video" OffContent="Only the first in each folder" IsVisible="{Binding ShowTestFirst}" ToolTip.Tip="Every video: each one gets the setting that fits it. Dark, quiet and busy episodes need different ones, so this gives the best size and an even quality.&#10;Only the first in each folder: saves the time of the other tests; they use the first one's setting. A video with a different size or format still gets its own test." />
+                        </StackPanel>
+                        <ToggleSwitch IsChecked="{Binding KeepOriginals}" OnContent="Keep the originals until I delete them" OffContent="Replace directly (originals are deleted)" />
                     </WrapPanel>
                     <TextBlock Classes="sub" Text="{Binding EncoderText}" />
                 </StackPanel>

@@ -303,7 +303,7 @@
                                                Text="Video Plex can’t play (XviD/DivX, MPEG-2, VC-1, WMV, 10-bit H.264, AV1) is re-encoded with the NVIDIA encoder at about the original’s bitrate, so files keep their size and quality. Audio and subtitles are copied. H.264 and H.265 video is never touched." />
                                     <StackPanel Orientation="Horizontal" Spacing="8" IsEnabled="{Binding ConvertVideo}">
                                         <TextBlock Text="Convert to" VerticalAlignment="Center" />
-                                        <ComboBox ItemsSource="{Binding VideoFormats}" SelectedIndex="{Binding VideoFormatIndex}" MinWidth="300" />
+                                        <ToggleSwitch IsChecked="{Binding ToH264}" OnContent="H.264 (plays everywhere, browsers too)" OffContent="H.265 (smaller; some browsers transcode it)" />
                                     </StackPanel>
                                 </StackPanel>
                             </StackPanel>
@@ -462,8 +462,7 @@
                         <!-- Originals and checking: per run -->
                         <StackPanel Grid.Column="2" Spacing="4" MaxWidth="400">
                             <TextBlock Classes="label" Text="WHEN A FILE IS REPLACED" />
-                            <RadioButton GroupName="orig" Content="Keep the original (empty them in one go later)" IsChecked="{Binding KeepOriginals}" />
-                            <RadioButton GroupName="orig" Content="Delete the original right away" IsChecked="{Binding DeleteOriginals}" />
+                            <ToggleSwitch IsChecked="{Binding KeepOriginals}" OnContent="Keep the original (empty them in one go later)" OffContent="Delete the original right away" />
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
                                 <TextBlock Text="Full read-through" VerticalAlignment="Center" />
                                 <ComboBox ItemsSource="{Binding ReadThroughModes}" SelectedIndex="{Binding ReadThroughIndex}" MinWidth="200" />

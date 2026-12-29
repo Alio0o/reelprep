@@ -29,11 +29,16 @@ internal static class Program
             vm.Compress.SpeedIndex = i;
             Save(window, outDir, "21-compress-speed-" + (i + 1));
         }
-        vm.Compress.EncoderIndex = 1;
+        vm.Compress.UseCard = false;
         Save(window, outDir, "21-compress-processor");
-        vm.Compress.EncoderIndex = 0;
+        vm.Compress.UseCard = true;
         Wait(vm.Compress.AddAsync([dir]));
         Save(window, outDir, "22-compress-added");
+        vm.Compress.TestFirstOnly = true;
+        vm.Compress.KeepOriginals = false;
+        Save(window, outDir, "22-compress-other-choices");
+        vm.Compress.TestFirstOnly = false;
+        vm.Compress.KeepOriginals = true;
         vm.Compress.IsCustom = true;
         window.Width = window.MinWidth;
         Save(window, outDir, "22-compress-narrow");
@@ -75,6 +80,11 @@ internal static class Program
             Save(w, outDir, "24-compare");
             w.Close();
         }
+        vm.Compress.TestFirstOnly = true;
+        vm.Compress.KeepOriginals = false;
+        Save(window, outDir, "22-compress-other-choices");
+        vm.Compress.TestFirstOnly = false;
+        vm.Compress.KeepOriginals = true;
         vm.Compress.IsCustom = true;
         Wait(vm.Compress.SuggestCommand.ExecuteAsync(null));
         Save(window, outDir, "25-compress-custom");
@@ -205,6 +215,11 @@ internal static class Program
             vm.Page = page;
             Save(window, outDir, "21-header-" + page);
         }
+        vm.OpenSection = "video";
+        Save(window, outDir, "21-direct-video");
+        (vm.ToH264, vm.KeepOriginals, vm.OpenSection) = (false, false, "video");
+        Save(window, outDir, "21-direct-other-choices");
+        (vm.ToH264, vm.KeepOriginals, vm.OpenSection) = (true, true, null);
         var settings = new OptionsWindow(vm);
         settings.Show();
         Save(settings, outDir, "15-settings");
@@ -304,6 +319,8 @@ internal static class Program
         Save(window, outDir, "12-plex-analyzed");
         plex.Filter = ResultFilter.All;
         Save(window, outDir, "13-plex-all");
+        vm.OpenSection = "video";
+        Save(window, outDir, "14-plex-video");
         vm.OpenSection = "subtitles";
         Save(window, outDir, "15-plex-subtitles");
         vm.OpenSection = "cleaner";
