@@ -153,8 +153,8 @@ public sealed partial class CompressViewModel : ObservableObject
 
     public bool TestQuality { get => _o.TestQuality; set { _o.TestQuality = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShowTestFirst)); Save(); } }
 
-    /// <summary>Which videos get a test. Only offered when there's more than one video.</summary>
-    public bool ShowTestFirst => Rows.Count > 1 && _o.TestQuality;
+    /// <summary>Which videos get a test. Shown whenever the test is on, so it can be found before adding videos.</summary>
+    public bool ShowTestFirst => _o.TestQuality;
     public bool TestFirstOnly
     {
         get => _o.TestFirstOnly;
