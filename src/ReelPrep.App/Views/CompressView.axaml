@@ -135,11 +135,11 @@
                                 </Button.Flyout>
                             </Button>
                         </StackPanel>
+                        <ToggleSwitch IsChecked="{Binding KeepOriginals}" OnContent="Keep the originals until I delete them" OffContent="Replace directly (originals are deleted)" />
                         <StackPanel Orientation="Horizontal" Spacing="14">
                             <CheckBox Content="Test quality before converting" IsChecked="{Binding TestQuality}" ToolTip.Tip="Usually half a minute to a minute per video. Finds the smallest setting that keeps the quality, and shows how much is lost. Off: goes straight to the whole file with the usual setting." />
                             <ToggleSwitch IsChecked="{Binding TestEvery}" OnContent="Every video" OffContent="Only the first in each folder" IsVisible="{Binding ShowTestFirst}" ToolTip.Tip="Every video: each one gets the setting that fits it. Dark, quiet and busy episodes need different ones, so this gives the best size and an even quality.&#10;Only the first in each folder: saves the time of the other tests; they use the first one's setting. A video with a different size or format still gets its own test." />
                         </StackPanel>
-                        <ToggleSwitch IsChecked="{Binding KeepOriginals}" OnContent="Keep the originals until I delete them" OffContent="Replace directly (originals are deleted)" />
                     </WrapPanel>
                     <TextBlock Classes="sub" Text="{Binding EncoderText}" />
                 </StackPanel>

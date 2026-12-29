@@ -215,6 +215,14 @@ internal static class Program
             vm.Page = page;
             Save(window, outDir, "21-header-" + page);
         }
+        vm.Page = "compress";
+        window.Width = 1900;
+        Save(window, outDir, "21-compress-wide");
+        vm.Compress.TestFirstOnly = true;
+        Save(window, outDir, "21-compress-wide-first");
+        vm.Compress.TestFirstOnly = false;
+        window.Width = 1440;
+        vm.Page = "direct";
         vm.OpenSection = "video";
         Save(window, outDir, "21-direct-video");
         (vm.ToH264, vm.KeepOriginals, vm.OpenSection) = (false, false, "video");
