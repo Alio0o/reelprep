@@ -96,6 +96,8 @@ public sealed class MediaInfo
     public int Chapters { get; init; }
     public List<Track> Tracks { get; init; } = [];
     public List<string> Warnings { get; init; } = [];
+    /// <summary>What Compress wrote in the file (<see cref="Compress.CompressMark"/>); empty: nothing; null: not looked at.</summary>
+    public string? Mark { get; set; }
 
     public bool IsMatroska => Container.StartsWith("Matroska", StringComparison.OrdinalIgnoreCase) || Container.StartsWith("matroska", StringComparison.Ordinal);
     public bool IsMp4 => Container.Contains("MP4", StringComparison.OrdinalIgnoreCase) || Container.Contains("mp4", StringComparison.Ordinal);

@@ -370,14 +370,13 @@ public sealed partial class LibraryViewModel : ObservableObject
             Files = [.. infos.Select(i => new LibraryFile { Path = i.Path, Size = i.Size, ModifiedUtc = i.ModifiedUtc, Loose = loose.GetValueOrDefault(i.Path).Does, LooseToCheck = loose.GetValueOrDefault(i.Path).Check })],
         };
         if ((_report ?? LibraryReport.Load(Folder)) is { } earlier) report.TakeOver(earlier);
-        // Which ones Compress made is written in the files themselves, so it's known without any report.
-        var ask = report.Files.Zip(infos).Where(x => x.First.Made == null).ToList();
-        if (ask.Count > 0)
+        // Which ones Compress made: from what was read with the file's tracks, or the reports on this PC. No file is opened for it:
+        // a NAS opens few a second. (Compress itself looks in a file before it does it again.)
+        await Task.Run(() =>
         {
-            Stage = "Looking for videos ReelPrep compressed before";
-            await Parallel.ForEachAsync(ask, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (x, token) =>
-                x.First.Made = await Task.Run(() => CompressHistory.MadeHere(x.Second), token) ?? "");
-        }
+            foreach (var (f, i) in report.Files.Zip(infos))
+                f.Made ??= CompressHistory.MadeHere(i, open: false) ?? (i.Mark != null || !CompressHistory.MayBe(i) ? "" : null);
+        }, ct);
         var compress = _main.Settings.CompressWaiting.Select(w => w.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var direct = _main.Settings.DirectWaiting.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var f in report.Files) (f.ToCompress, f.ToDirect) = (f.ToCompress && compress.Contains(f.Path), f.ToDirect && direct.Contains(f.Path));

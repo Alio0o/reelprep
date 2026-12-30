@@ -30,6 +30,19 @@ internal static class AssessMode
         foreach (var p in all.Where(a => a.Plan != null).GroupBy(a => a.Priority).OrderBy(g => g.Key))
             foreach (var a in p.OrderBy(a => a.Path.GetHashCode()).Take(4))
                 Console.WriteLine($"  {p.Key,-7} {(a.IsEpisode ? "ep  " : "film")} {a.Plan!.Video.Width}x{a.Plan.Video.Height} {a.Plan.Video.Codec,-5} {a.VideoKbps,6:N0} kb/s {a.Size / gb,5:N2} -> {a.SizeAfter / gb,5:N2} GB  {Path.GetFileName(a.Path)}");
+        if (args.Contains("--marks"))
+        {
+            // What Library Check has to open to know which ones Compress made (reads only).
+            var may = all.Where(a => CompressHistory.MayBe(a.Info)).ToList();
+            var known = may.Where(a => CompressHistory.MadeHere(a.Info, open: false) != null).ToList();
+            var ask = may.Except(known).Where(a => a.WorthIt && a.Info.Mark == null).ToList();
+            Console.WriteLine($"H.265 in MKV: {may.Count}, known without opening: {known.Count}, to open: {ask.Count}");
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var some = ask.Take(400).ToList();
+            int made = 0;
+            Parallel.ForEach(some, new ParallelOptions { MaxDegreeOfParallelism = 4 }, a => { if (CompressHistory.MadeHere(a.Info) != null) Interlocked.Increment(ref made); });
+            Console.WriteLine($"opened {some.Count} in {clock.Elapsed.TotalSeconds:0.0} s, {made} made by Compress");
+        }
         return 0;
     }
 }

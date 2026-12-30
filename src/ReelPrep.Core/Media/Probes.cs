@@ -136,7 +136,10 @@ public static class FfprobeProbe
         var fi = new FileInfo(path);
         var r = await ProcessRunner.RunAsync(ffprobe, ["-v", "error", "-show_entries", Entries, "-of", "json", path], ct: ct);
         if (!r.Ok || r.Output.Length == 0) throw new ProbeException(MkvMergeProbe.FirstLine(r.Errors) ?? $"ffprobe couldn't read the file (exit code {r.ExitCode}).");
-        return Parse(r.Output, path, fi.Exists ? fi.Length : 0, fi.Exists ? fi.LastWriteTimeUtc : default);
+        var info = Parse(r.Output, path, fi.Exists ? fi.Length : 0, fi.Exists ? fi.LastWriteTimeUtc : default);
+        // Asked now, while the file is being read anyway: opening it again later is slow on a NAS.
+        if (Compress.CompressHistory.MayBe(info)) info.Mark = await Task.Run(() => Compress.CompressMark.Read(path), ct) ?? "";
+        return info;
     }
 
     internal static MediaInfo Parse(string json, string path, long size = 0, DateTime modified = default)

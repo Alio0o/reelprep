@@ -163,6 +163,7 @@ internal static class Program
         if (args.Length == 1 && args[0] == "--memory") return MemoryMode.Run();
         if (args.Length >= 2 && args[0] == "--originals")
             return OriginalsMode.Run(Path.GetFullPath(args[1]), args[2..]);
+        if (args.Length >= 2 && args[0] == "--check-time") return CheckTimeMode.Run(args[1]);
         if (args.Length >= 2 && args[0] == "--assess") return AssessMode.Run(args[1..]);
         if (args.Length == 3 && args[0] == "--covers") return CoverMode.Run(args[1], args[2]).GetAwaiter().GetResult();
         if (args.Length >= 3 && args[0] == "--faithful") return FaithfulMode.Run(args[1..]).GetAwaiter().GetResult();

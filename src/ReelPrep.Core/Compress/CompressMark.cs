@@ -36,17 +36,23 @@ public static partial class CompressMark
         try
         {
             using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return Find(f, 0) ?? (f.Length > Look ? Find(f, f.Length - Look) : null);
+            // The field sits in the first few KB, unless an edit moved it to the end of the file.
+            var start = Bytes(f, 0, 64 << 10);
+            if (Find(start) is { } mark) return mark;
+            int info = start.AsSpan().IndexOf((ReadOnlySpan<byte>)[0x15, 0x49, 0xA9, 0x66]);
+            if (info >= 0 && start.AsSpan(info, Math.Min(4096, start.Length - info)).IndexOf((ReadOnlySpan<byte>)[0x57, 0x41]) >= 0) return null; // it's there and says something else
+            return Find(Bytes(f, 0, Look)) ?? (f.Length > Look ? Find(Bytes(f, f.Length - Look, Look)) : null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
 
-        static string? Find(FileStream f, long at)
+        static byte[] Bytes(FileStream f, long at, int count)
         {
             f.Position = at;
-            var part = new byte[Look];
-            int n = f.ReadAtLeast(part, part.Length, throwOnEndOfStream: false);
-            return Pattern().Match(Encoding.Latin1.GetString(part, 0, n)) is { Success: true } m ? m.Value : null;
+            var part = new byte[count];
+            int n = f.ReadAtLeast(part, count, throwOnEndOfStream: false);
+            return n == count ? part : part[..n];
         }
+        static string? Find(byte[] part) => Pattern().Match(Encoding.Latin1.GetString(part)) is { Success: true } m ? m.Value : null;
     }
 
     /// <summary>"Medium, Fast p4" from a mark.</summary>
@@ -72,13 +78,19 @@ public sealed partial class CompressHistory
 
     /// <summary>
     /// "Medium, Fast p4" when Compress made this file: by the mark inside it, or (made by 1.5 or older) the day, by the
-    /// reports on this PC. Null when it didn't. Reads a little of the file.
+    /// reports on this PC. Null when it didn't.
     /// </summary>
-    public static string? MadeHere(MediaInfo info)
+    /// <param name="open">Open the file when nothing else tells. On a NAS that takes far longer than reading the few KB.</param>
+    public static string? MadeHere(MediaInfo info, bool open = true)
     {
-        if (!info.IsMatroska || info.Video.FirstOrDefault() is not { } v || Codecs.Key(v.Codec) != "hevc") return null;
-        return CompressMark.Read(info.Path) is { } mark ? CompressMark.SettingsOf(mark) : Here.Value.Find(info.Size);
+        if (!MayBe(info)) return null;
+        if (info.Mark is { Length: > 0 } known) return CompressMark.SettingsOf(known);
+        if (Here.Value.Find(info.Size) is { } day) return day;
+        return open && info.Mark == null && CompressMark.Read(info.Path) is { } mark ? CompressMark.SettingsOf(mark) : null;
     }
+
+    /// <summary>Compress only makes H.265 in MKV.</summary>
+    public static bool MayBe(MediaInfo info) => info.IsMatroska && info.Video.FirstOrDefault() is { } v && Codecs.Key(v.Codec) == "hevc";
 
     public static CompressHistory Load(string dataDir)
     {
