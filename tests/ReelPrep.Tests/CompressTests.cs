@@ -323,30 +323,34 @@ public class CompressRunTests(MediaFixture media)
     }
 
     /// <summary>Grain costs a lot of bitrate: a limit keeps such a video small, and leaves a clean one as it was.</summary>
-    [Fact]
-    public async Task A_bitrate_limit_holds_for_grain_and_leaves_clean_videos_alone()
+    [Theory]
+    [InlineData(EncoderChoice.GraphicsCard, "testsrc2=s=640x360:r=24:d=20,noise=alls=12:allf=t", "testsrc2=s=640x360:r=24:d=20")]
+    [InlineData(EncoderChoice.Processor, "testsrc2=s=640x360:r=24:d=8", "smptebars=s=640x360:r=24:d=8")] // smooths made-up grain away: movement instead
+    public async Task A_bitrate_limit_holds_for_grain_and_leaves_clean_videos_alone(EncoderChoice with, string costly, string cheap)
     {
         Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var encoder = await EncoderCheck.DetectAsync(media.Tools, default);
+        if (with == EncoderChoice.GraphicsCard && !encoder.UsesCard(with)) return; // no card here (GitHub)
         var dir = Directory.CreateDirectory(Path.Join(media.Copy(), "limit")).FullName;
-        async Task<CompressPlan> Film(Compressor c, string name, string noise)
+        async Task<CompressPlan> Film(Compressor c, string name, string source)
         {
             var file = Path.Join(dir, name);
             var r = await Core.Tools.ProcessRunner.RunAsync(media.Tools.PathOf(Core.Tools.ToolId.Ffmpeg),
-                ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=20" + noise, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", file]);
+                ["-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", file]);
             Assert.True(r.Ok, r.Errors);
             return CompressPlan.Make(await c.ProbeAsync(file, default), new CompressOptions());
         }
-        var c = new Compressor(media.Tools, await EncoderCheck.DetectAsync(media.Tools, default));
-        var (grainy, clean) = (await Film(c, "grainy.mkv", ",noise=alls=12:allf=t"), await Film(c, "clean.mkv", ""));
-        var free = new CompressOptions();
+        var c = new Compressor(media.Tools, encoder);
+        var (grainy, clean) = (await Film(c, "grainy.mkv", costly), await Film(c, "clean.mkv", cheap));
+        var free = new CompressOptions { Encoder = with };
         var (wild, _) = await c.TestAsync(grainy, free, null, default);
         var (calm, _) = await c.TestAsync(clean, free, null, default);
         int limit = (int)(wild.VideoKbps * 0.7);
         Assert.True(calm.VideoKbps < limit * 0.9, $"grainy {wild.VideoKbps:0}, clean {calm.VideoKbps:0} kb/s");
 
-        var o = new CompressOptions { MaxKbps = limit };
+        var o = new CompressOptions { MaxKbps = limit, Encoder = with };
         var (held, _) = await c.TestAsync(grainy, o, null, default);
-        Assert.InRange(held.VideoKbps, limit * 0.8, limit * 1.03);
+        Assert.True(held.VideoKbps >= limit * 0.8 && held.VideoKbps <= limit * 1.03, $"limit {limit}: free {wild}, held {held}");
         Assert.True(held.Score < wild.Score);
         var (same, _) = await c.TestAsync(clean, o, null, default);
         Assert.Equal((calm.Setting, calm.VideoKbps), (same.Setting, same.VideoKbps));
