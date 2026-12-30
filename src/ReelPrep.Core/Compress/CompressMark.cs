@@ -80,13 +80,12 @@ public sealed partial class CompressHistory
     /// "Medium, Fast p4" when Compress made this file: by the mark inside it, or (made by 1.5 or older) the day, by the
     /// reports on this PC. Null when it didn't.
     /// </summary>
-    /// <param name="open">Open the file when nothing else tells. On a NAS that takes far longer than reading the few KB.</param>
+    /// <param name="open">Look inside the file too. On a NAS that takes far longer than reading the few KB.</param>
     public static string? MadeHere(MediaInfo info, bool open = true)
     {
         if (!MayBe(info)) return null;
-        if (info.Mark is { Length: > 0 } known) return CompressMark.SettingsOf(known);
-        if (Here.Value.Find(info.Size) is { } day) return day;
-        return open && info.Mark == null && CompressMark.Read(info.Path) is { } mark ? CompressMark.SettingsOf(mark) : null;
+        if (open && CompressMark.Read(info.Path) is { } mark) return CompressMark.SettingsOf(mark);
+        return Here.Value.Find(info.Size);
     }
 
     /// <summary>Compress only makes H.265 in MKV.</summary>

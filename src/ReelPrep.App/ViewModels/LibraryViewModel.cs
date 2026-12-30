@@ -370,12 +370,12 @@ public sealed partial class LibraryViewModel : ObservableObject
             Files = [.. infos.Select(i => new LibraryFile { Path = i.Path, Size = i.Size, ModifiedUtc = i.ModifiedUtc, Loose = loose.GetValueOrDefault(i.Path).Does, LooseToCheck = loose.GetValueOrDefault(i.Path).Check })],
         };
         if ((_report ?? LibraryReport.Load(Folder)) is { } earlier) report.TakeOver(earlier);
-        // Which ones Compress made: from what was read with the file's tracks, or the reports on this PC. No file is opened for it:
-        // a NAS opens few a second. (Compress itself looks in a file before it does it again.)
+        // Which ones Compress made: from the reports on this PC only. No file is opened for it, as a NAS opens few a second.
+        // Compress itself looks inside the videos it is given.
         await Task.Run(() =>
         {
             foreach (var (f, i) in report.Files.Zip(infos))
-                f.Made ??= CompressHistory.MadeHere(i, open: false) ?? (i.Mark != null || !CompressHistory.MayBe(i) ? "" : null);
+                if (f.Made is not { Length: > 0 }) f.Made = CompressHistory.MadeHere(i, open: false);
         }, ct);
         var compress = _main.Settings.CompressWaiting.Select(w => w.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var direct = _main.Settings.DirectWaiting.ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -150,7 +150,7 @@ public sealed class CompressMarkTests(MediaFixture media)
         var mark = CompressMark.Read(film);
         Assert.Matches(@"^ReelPrep \(Lavf\d+\.\d+\.\d+: Medium, (Fast p\d|processor)\)$", mark);
 
-        Assert.Equal(CompressMark.SettingsOf(mark!), CompressHistory.MadeHere(await c.ProbeAsync(film, default), open: false)); // no report, and not opened again
+        Assert.Equal(CompressMark.SettingsOf(mark!), CompressHistory.MadeHere(await c.ProbeAsync(film, default))); // no report needed
         // Taking out a track rewrites the file with MKVToolNix; converting sound does it with ffmpeg; tags are cleaned in place.
         async Task Run(TaskChain chain, FileAction expected)
         {

@@ -35,7 +35,7 @@ internal static class AssessMode
             // What Library Check has to open to know which ones Compress made (reads only).
             var may = all.Where(a => CompressHistory.MayBe(a.Info)).ToList();
             var known = may.Where(a => CompressHistory.MadeHere(a.Info, open: false) != null).ToList();
-            var ask = may.Except(known).Where(a => a.WorthIt && a.Info.Mark == null).ToList();
+            var ask = may.Except(known).Where(a => a.WorthIt).ToList();
             Console.WriteLine($"H.265 in MKV: {may.Count}, known without opening: {known.Count}, to open: {ask.Count}");
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var some = ask.Take(400).ToList();
