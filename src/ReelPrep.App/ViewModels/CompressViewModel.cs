@@ -413,7 +413,7 @@ public sealed partial class CompressViewModel : ObservableObject
                 foreach (var w in fresh.Where(w => !gone.Contains(w)).OrderBy(w => w.Path, NaturalOrder.Cmp))
                 {
                     var r = new CompressRow(w.Path) { Suggested = w.Preset };
-                    if (w.Trial != null) r.Trial = r.Measured[Key(r)] = w.Trial;
+                    if (w.Trial is { Believable: true }) r.Trial = r.Measured[Key(r)] = w.Trial;
                     rows.Add(r);
                     Rows.Add(r);
                 }
@@ -665,6 +665,8 @@ public sealed partial class CompressViewModel : ObservableObject
                 EncodeSetting setting = Compressor.Untested(own);
                 try
                 {
+                    Begin(r, "Measuring the original");
+                    r.Plan = await c.MeasureAsync(r.Plan!, own, ct);
                     if (o.TestQuality)
                     {
                         var t = await TestRowAsync(c, r, ct, batch);

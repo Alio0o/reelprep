@@ -36,6 +36,8 @@ internal static class LibraryShots
         Add(@"Films\The Long Summer (2004)\The Long Summer (2004).mkv", 128, 27000, "h264");
         Add(@"Films\Paper Moons (2019)\Paper Moons (2019).mkv", 101, 2300);
         Add(@"Films\Old Reel (1998)\Old Reel (1998).avi", 95, 1000, "mpeg4", 640, 360);
+        for (int s = 1; s <= 6; s++)
+            for (int e = 1; e <= 8; e++) Add($@"Series\Night Shift (2009)\Season {s}\Night Shift S{s:00}E{e:00}.mkv", 28, (s is 2 or 3 ? 5000 : 1300) + e * 10);
         report.Save();
         vm.Page = "library";
         save(window, outDir, "30-library-empty");

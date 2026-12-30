@@ -44,6 +44,43 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
     public static EncodeSetting Untested(CompressOptions o) =>
         o.Preset == CompressPreset.Custom ? new(0, o.CustomKbps) : new(PresetGoal.Of(o.Preset).StartQuality);
 
+    // ---------- what the file really is ----------
+
+    /// <summary>What <see cref="MeasureAsync"/> counted last.</summary>
+    public Measured? LastMeasured { get; private set; }
+
+    private (string Path, long Size, DateTime Changed, Faithful.Times Times)? _read;
+
+    /// <summary>
+    /// Reads the whole original once and plans with what is really in it: its length and bitrate are counted, not taken from
+    /// labels that whatever made the file may have got wrong. The check at the end uses the same reading.
+    /// </summary>
+    public async Task<CompressPlan> MeasureAsync(CompressPlan plan, CompressOptions o, CancellationToken ct)
+    {
+        var times = await TimesAsync(plan.Info, ct);
+        LastMeasured = null;
+        if (Faithful.Measure(times, plan.Video.Id) is not { } real) return plan;
+        double seconds = Math.Max(real.Seconds, times.Audio.Select(a => times.Of(a, times.Origin)).Where(t => t.Count > 1).Select(t => t[^1]).DefaultIfEmpty(0).Max());
+        report?.ToolOutput(plan.Info.Path, string.Create(CultureInfo.InvariantCulture,
+            $"Counted: {real.Pictures} pictures, {real.Rate:0.###} a second, {seconds:0.0} s, {real.Kbps:0} kb/s (the file says {plan.Duration:0.0} s, {plan.SourceVideoKbps:0} kb/s)"));
+        LastMeasured = real;
+        var info = plan.Info with
+        {
+            DurationSeconds = seconds,
+            Tracks = [.. plan.Info.Tracks.Select(t => times.Bytes.TryGetValue(t.Id, out var b) && b > 0 && !t.AttachedPicture && t.Type is (TrackType.Video or TrackType.Audio)
+                ? t with { Bytes = b, BitRate = (long)(b * 8 / (t.Id == plan.Video.Id ? real.Seconds : seconds)), DurationSeconds = t.Id == plan.Video.Id ? real.Seconds : t.DurationSeconds } : t)],
+        };
+        return CompressPlan.Make(info, o);
+    }
+
+    private async Task<Faithful.Times> TimesAsync(MediaInfo info, CancellationToken ct)
+    {
+        if (_read is { } r && r.Path == info.Path && r.Size == info.Size && r.Changed == info.ModifiedUtc) return r.Times;
+        var times = await Faithful.ReadAsync(tools.PathOf(ToolId.Ffprobe), info.Path, ct);
+        _read = (info.Path, info.Size, info.ModifiedUtc, times);
+        return times;
+    }
+
     // ---------- finding the setting ----------
 
     /// <param name="startAt">The quality setting that fitted a similar video: starting there usually takes one trial instead of three.</param>
@@ -69,6 +106,9 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             {
                 progress?.Invoke($"Testing sample {trials.Count + 1}", 20 + trials.Count * 20);
                 trials.Add(await TryAsync(plan, new(q), o, dir, reference, ct));
+                // No sensible setting looks this bad: the pictures compared aren't the same ones. Going on would only add bitrate up to the limit.
+                if (!trials[^1].Believable)
+                    throw new InvalidOperationException($"The quality test gave an impossible score ({trials[^1].Score:0}/100), so it can't be trusted and this video was left as it is.");
             }
             var best = QualitySearch.Best(goal, trials);
             report?.ToolOutput(plan.Info.Path, string.Create(CultureInfo.InvariantCulture, $"Picked {best.Setting}: about {best.VideoKbps:0} kb/s, score {best.Score:0.0}"));
@@ -109,7 +149,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
     private async Task<Trial> TryAsync(CompressPlan plan, EncodeSetting s, CompressOptions o, string dir, string reference, CancellationToken ct)
     {
         var file = Path.Join(dir, "try.mkv");
-        await RunAsync(["-hide_banner", "-nostdin", "-y", "-v", "error", "-i", reference, .. CompressArgs.Encoder(s, encoder, encoder.UsesCard(o.Encoder), o.Speed), "-an", "-f", "matroska", file],
+        await RunAsync(["-hide_banner", "-nostdin", "-y", "-v", "error", "-i", reference, .. CompressArgs.Encoder(s, encoder, encoder.UsesCard(o.Encoder), o.Speed), .. CompressArgs.EveryPicture, "-an", "-f", "matroska", file],
             plan, "encode a sample", dir, ct);
         var length = (await ProbeAsync(reference, ct)).DurationSeconds;
         double kbps = length > 0 ? new FileInfo(file).Length / 125.0 / length : 0;
@@ -161,7 +201,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             var original = Path.Join(dir, "Original.mkv");
             await RunAsync(["-hide_banner", "-nostdin", "-y", "-v", "error", "-i", reference,
                 .. encoder.GraphicsCard ? (string[])["-c:v", "hevc_nvenc", "-preset", "p4", "-profile:v", "main10", "-rc", "vbr", "-b:v", "0", "-cq", "10"]
-                                        : ["-c:v", "libx265", "-preset", "ultrafast", "-crf", "8", "-x265-params", "log-level=error"], original], plan, "make the clip", dir, ct);
+                                        : ["-c:v", "libx265", "-preset", "ultrafast", "-crf", "8", "-x265-params", "log-level=error"], .. CompressArgs.EveryPicture, original], plan, "make the clip", dir, ct);
             var frames = new List<(string, string)>();
             for (int i = 0; i < 6; i++)
             {
@@ -226,7 +266,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             if (cover == null && made.Tracks.Count(t => t.AttachedPicture) != plan.Info.Tracks.Count(t => t.AttachedPicture)) cover = "it isn't in the new file";
             if (Check(plan, made) is { } problem) return Failed("The new file didn't pass the check, so the original was kept: " + problem);
             if (made.Chapters < plan.Info.Chapters) return Failed($"The new file didn't pass the check, so the original was kept: it has {made.Chapters} chapters instead of {plan.Info.Chapters}.");
-            if (await Faithful.CompareAsync(tools, path, plan.Video.Id, [.. plan.Audio.Select(a => a.Track.Id)], temp, ct, newPicture: true) is { } different) return Failed("The new file isn't like the original, so the original was kept: " + different);
+            if (await Faithful.CompareAsync(tools, path, plan.Video.Id, [.. plan.Audio.Select(a => a.Track.Id)], temp, ct, newPicture: true, everyPicture: Faithful.Countable(plan.Video), known: await TimesAsync(plan.Info, ct)) is { } different) return Failed("The new file isn't like the original, so the original was kept: " + different);
             // Read it through: a file that replaces a film must be readable to its last second.
             var read = await ProcessRunner.RunAsync(Ffmpeg, ["-v", "error", "-nostdin", "-i", temp, "-map", "0:v", "-map", "0:a?", "-c", "copy", "-f", "null", "-"], ct: ct);
             if (!read.Ok || read.Errors.Length > 0) return Failed("Reading the new file through found a problem, so the original was kept: " + LastLines(read));

@@ -177,7 +177,7 @@ public sealed partial class VersionsViewModel : ObservableObject
             var v = info.Video.FirstOrDefault() ?? throw new ProbeException("There's no video in this file.");
             r.Info = info;
             r.Size = Format.Size(info.Size);
-            double kbps = v.BitRate > 0 ? v.BitRate / 1000.0 : VideoEncode.SourceKbps(v, info);
+            double kbps = VideoEncode.SourceKbps(v, info);
             r.Picture = $"{v.Width}×{v.Height} {Codecs.Friendly(v.Codec)}{(v.IsHdr ? " HDR" : "")}" + (kbps > 0 ? $" · {kbps:N0} kb/s" : "");
             var sound = info.Audio.OrderByDescending(a => a.Channels).FirstOrDefault();
             int subs = info.Subtitles.Count();

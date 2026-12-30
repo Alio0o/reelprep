@@ -108,20 +108,20 @@
                         <Button Classes="link" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="16,0,10,0" />
                         <Button Classes="link" Content="Collapse all" Command="{Binding CollapseAllCommand}" />
                     </WrapPanel>
-                    <Grid Grid.Row="1" ColumnDefinitions="330,120,95,150,115,85,*,Auto" Height="30" Margin="0,4,16,0">
+                    <Grid Grid.Row="1" ColumnDefinitions="290,200,85,140,105,130,*,Auto" Height="30" Margin="0,4,16,0">
                             <Button Grid.Column="0" Classes="link colhead" HorizontalAlignment="Left" Content="{Binding NameHead}" Command="{Binding SortCommand}" CommandParameter="Name" ToolTip.Tip="Order by this. Click again to turn it round" />
                             <Button Grid.Column="1" Classes="link colhead" HorizontalAlignment="Left" Content="{Binding PriorityHead}" Command="{Binding SortCommand}" CommandParameter="Priority" ToolTip.Tip="Order by this. Click again to turn it round" />
                             <Button Grid.Column="2" Classes="link colhead" HorizontalAlignment="Right" Content="{Binding SizeHead}" Command="{Binding SortCommand}" CommandParameter="Size" ToolTip.Tip="Order by this. Click again to turn it round" />
                             <Button Grid.Column="3" Classes="link colhead" HorizontalAlignment="Right" Content="{Binding SavesHead}" Command="{Binding SortCommand}" CommandParameter="Saves" ToolTip.Tip="Order by this. Click again to turn it round" />
                             <Button Grid.Column="4" Classes="link colhead" HorizontalAlignment="Right" Content="{Binding KbpsHead}" Command="{Binding SortCommand}" CommandParameter="Kbps" ToolTip.Tip="Order by this. Click again to turn it round" />
-                        <TextBlock Grid.Column="5" Classes="num muted" FontSize="12" Text="Length" />
+                        <TextBlock Grid.Column="5" Classes="num muted" FontSize="12" Text="Length" ToolTip.Tip="For folders: how many videos, and how long one is on average" />
                         <TextBlock Grid.Column="6" Classes="muted" FontSize="12" Text="Why" VerticalAlignment="Center" Margin="16,0,0,0" />
                     </Grid>
                     <Border Grid.Row="2" BorderBrush="{DynamicResource RpBorder}" BorderThickness="0,1,0,0">
                         <ListBox Classes="tree" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:LibraryRow">
-                                    <Grid ColumnDefinitions="330,120,95,150,115,85,*,Auto" Height="32" Background="Transparent" Margin="0,0,16,0" DoubleTapped="OnRowDoubleTapped">
+                                    <Grid ColumnDefinitions="290,200,85,140,105,130,*,Auto" Height="32" Background="Transparent" Margin="0,0,16,0" DoubleTapped="OnRowDoubleTapped">
                                         <DockPanel Margin="{Binding Indent}" HorizontalSpacing="6" VerticalAlignment="Center">
                                             <Button Classes="arrow" Command="{Binding ToggleCommand}" IsVisible="{Binding IsFolder}" Foreground="{DynamicResource RpSecondary}" Padding="4,0,2,0">
                                                 <Panel>
@@ -135,13 +135,16 @@
                                             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Path}"
                                                        FontWeight="{Binding IsFolder, Converter={x:Static vm:Converters.Bold}}" />
                                         </DockPanel>
-                                        <Border Grid.Column="1" Classes="pill" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                        <Border Classes="pill" HorizontalAlignment="Left" VerticalAlignment="Center"
                                                 Classes.err="{Binding PriorityClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=err}"
                                                 Classes.warn="{Binding PriorityClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=warn}"
                                                 Classes.info="{Binding PriorityClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=info}"
                                                 Classes.ok="{Binding PriorityClass, Converter={x:Static vm:Converters.Is}, ConverterParameter=ok}">
                                             <TextBlock Text="{Binding PriorityText}" />
                                         </Border>
+                                        <TextBlock Classes="secondary" FontSize="12" Text="{Binding PartText}" VerticalAlignment="Center" />
+                                        </StackPanel>
                                         <TextBlock Grid.Column="2" Classes="num" Text="{Binding SizeText}" />
                                         <TextBlock Grid.Column="3" Classes="num" Text="{Binding SavesText}" />
                                         <TextBlock Grid.Column="4" Classes="num secondary" Text="{Binding KbpsText}" />
@@ -150,7 +153,7 @@
                                         <StackPanel Grid.Column="7" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                             <Button Classes="tool small" Content="{Binding DirectText}" IsVisible="{Binding CanDirect}" ToolTip.Tip="These would make Plex transcode. They wait in Plex Direct Play until you run them"
                                                     Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).SendToDirectCommand}" CommandParameter="{Binding}" />
-                                            <Button Classes="tool small" Content="{Binding CompressText}" IsVisible="{Binding CanCompress}" ToolTip.Tip="The high and medium ones (or the low ones, where there's nothing else). They wait in Compress until you press Start"
+                                            <Button Classes="tool small" Content="{Binding CompressText}" IsVisible="{Binding CanCompress}" ToolTip.Tip="The much too big and too big ones (or those a bit big, where there's nothing else). They wait in Compress until you press Start"
                                                     Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).AddToCompressCommand}" CommandParameter="{Binding}" />
                                         </StackPanel>
                                     </Grid>

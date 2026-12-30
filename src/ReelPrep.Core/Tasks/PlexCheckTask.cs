@@ -342,9 +342,13 @@ public static class VideoEncode
     /// <summary>The video's bitrate: stored in the file, or worked out from the file's size less its audio.</summary>
     public static int SourceKbps(Track v, MediaInfo info)
     {
-        if (v.BitRate > 0) return (int)(v.BitRate / 1000);
-        if (v.Bytes > 0 && info.DurationSeconds > 0) return (int)(v.Bytes * 8 / info.DurationSeconds / 1000);
-        if (info.Size <= 0 || info.DurationSeconds <= 0) return 0;
+        double said = v.BitRate > 0 ? v.BitRate / 1000.0 : v.Bytes > 0 && info.DurationSeconds > 0 ? v.Bytes * 8 / info.DurationSeconds / 1000 : 0;
+        if (info.Size <= 0 || info.DurationSeconds <= 0) return (int)said;
+        // The size on disk is a fact, a bitrate written in the file isn't: tools copy it along when they convert. More than the whole
+        // file holds can't be true, and neither can a small part of it when nothing else in the file takes the rest.
+        double whole = info.Size * 8 / info.DurationSeconds / 1000;
+        bool restKnown = info.Audio.All(a => a.BitRate > 0) && info.Attachments == 0 && !info.Subtitles.Any(PlexRules.IsPicture);
+        if (said > 0 && said <= whole * 1.02 && !(restKnown && said < (whole - info.Audio.Sum(a => a.BitRate / 1000.0)) * 0.7)) return (int)said;
         double total = info.Size * 8 / info.DurationSeconds / 1000 * 0.97; // less the container's own overhead
         foreach (var a in info.Audio) total -= a.BitRate > 0 ? a.BitRate / 1000.0 : a.Channels > 2 ? 448 : 192;
         return (int)Math.Max(total, 0);
@@ -397,6 +401,7 @@ public static class VideoEncode
             args.AddRange([$"-c:v:{i}", hevc ? "libx265" : "libx264", $"-preset:v:{i}", "fast"]);
             if (!hevc) args.AddRange([$"-profile:v:{i}", "high"]);
         }
+        args.AddRange([$"-fps_mode:v:{i}", "vfr", $"-enc_time_base:v:{i}", "demux"]); // every picture at its own time, whatever frame rate the file claims
         args.AddRange([$"-g:v:{i}", $"{Compress.CompressArgs.KeyframeEvery}"]); // places to jump to: every 2 seconds, not the usual 10
         args.AddRange([$"-b:v:{i}", $"{kbps}k", $"-maxrate:v:{i}", $"{kbps * 2}k", $"-bufsize:v:{i}", $"{kbps * 4}k"]);
         if (hevc) args.AddRange([$"-tag:v:{i}", "hvc1"]); // what Apple players and Plex expect for H.265

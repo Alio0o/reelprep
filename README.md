@@ -65,10 +65,10 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
   ![Compare: versions of one film, ranked](docs/images/10-compare.png)
 
 - **Library Check** (a folder of films or series)
-  - Says which videos are bigger than they need to be: **High**, **Medium** or **Low** priority, or **Leave alone**. It goes by
-    the video bitrate for the length, picture size and format, and by what a film or a whole season would save. Files
-    that are already small stay on Leave alone, because compressing them again would only cost quality.
-  - Shows series, seasons and episodes as they are in your folders, with totals. Order by priority, name, size, saving or bitrate.
+  - Says which videos are bigger than they need to be: **Much too big**, **Too big**, **A bit big** or **Good size**. It goes by
+    the video bitrate for the picture size and format, so short and long episodes are judged alike. Every season is rated
+    on its own, and a series says how many of its seasons that is about. Files that are already small stay on Good size, because compressing them again would only cost quality.
+  - Shows series, seasons and episodes as they are in your folders, with totals. Order by rating, name, size, saving or bitrate.
   - The first look is an estimate. **Test the selected** measures it: every film, and 3 episodes per season (all of
     them when those 3 differ a lot).
   - **Add to Compress** and **Send to Direct Play**, on a video, a season or a whole series. They wait there, also after

@@ -74,8 +74,20 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
     public string SizeText => Format.Size(Size);
     public string SavesText => Saves > 0 ? $"{Format.Size(Saves)} ({100.0 * Saves / Math.Max(1, Size):0}%)" : "";
     public string KbpsText => Kbps > 0 ? $"{Kbps:N0} kb/s" : "";
-    public string LengthText => Seconds <= 0 ? "" : IsFolder ? Format.Plural(VideoCount, "video") : Format.Duration(TimeSpan.FromSeconds(Seconds));
-    public string PriorityText => Priority switch { Priority.Leave => "Leave alone", Priority.Unknown => "Can't tell", _ => Priority.ToString() };
+    public string LengthText => Seconds <= 0 ? "" : IsFolder ? $"{Format.Plural(VideoCount, "video")} · {Seconds / Math.Max(1, VideoCount) / 60:0} min" : Format.Duration(TimeSpan.FromSeconds(Seconds));
+    public string PriorityText => LibraryViewModel.Label(Priority);
+    /// <summary>Beside the label when it isn't true of everything inside: "3 of 21 seasons".</summary>
+    public string PartText
+    {
+        get
+        {
+            if (IsFile || Priority is Priority.Leave or Priority.Unknown || Children.Count < 2) return "";
+            int n = Children.Count(c => c.Priority == Priority);
+            if (n == Children.Count) return "";
+            string of = Children.All(c => c.IsFile) ? "videos" : Assessor.Seasons(Children.Where(c => c.IsFolder).Select(c => c.Name)) != null && Children.All(c => c.IsFolder) ? "seasons" : "folders";
+            return $"{n:N0} of {Children.Count:N0} {of}";
+        }
+    }
     public string PriorityClass => Priority switch { Priority.High => "err", Priority.Medium => "warn", Priority.Low => "info", Priority.Leave => "ok", _ => "" };
 
     [ObservableProperty] public partial string Working { get; set; } = "";
@@ -98,12 +110,17 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
                 return string.Join(" · ", parts);
             }
             var counts = new List<string>();
-            if (_high > 0) counts.Add($"{_high:N0} high");
-            if (_medium > 0) counts.Add($"{_medium:N0} medium");
-            if (_low > 0) counts.Add($"{_low:N0} low");
+            foreach (var g in Children.Where(c => c.Priority is Priority.High or Priority.Medium or Priority.Low).GroupBy(c => c.Priority).OrderBy(g => g.Key))
+            {
+                var inside = g.ToList();
+                var what = LibraryViewModel.Label(g.Key).ToLowerInvariant();
+                counts.Add(inside.Count == Children.Count ? $"All {what}"
+                    : inside.All(c => c.IsFolder) && Assessor.Seasons(inside.Select(c => c.Name)) is { } seasons ? $"{seasons} {what}"
+                    : $"{inside.Count:N0} {what}");
+            }
             if (_plex > 0) counts.Add($"{_plex:N0} for Plex Direct Play");
             if (_loose > 0) counts.Add(Format.Plural(_loose, "loose subtitle"));
-            return counts.Count == 0 ? "Already small" : string.Join(" · ", counts);
+            return counts.Count == 0 ? "Nothing to gain here" : string.Join(" · ", counts);
         }
     }
 
@@ -127,7 +144,7 @@ public sealed partial class LibraryRow(LibraryViewModel owner, LibraryRow? paren
 
     internal void Refresh()
     {
-        foreach (var n in new[] { nameof(SizeText), nameof(SavesText), nameof(KbpsText), nameof(LengthText), nameof(PriorityText), nameof(PriorityClass), nameof(Why),
+        foreach (var n in new[] { nameof(SizeText), nameof(SavesText), nameof(KbpsText), nameof(LengthText), nameof(PriorityText), nameof(PartText), nameof(PriorityClass), nameof(Why),
                      nameof(CanCompress), nameof(CanDirect), nameof(CanTest), nameof(CompressText), nameof(DirectText) }) OnPropertyChanged(n);
     }
 }
@@ -217,6 +234,12 @@ public sealed partial class LibraryViewModel : ObservableObject
     private string _sort = "Priority";
     private bool _reverse;
 
+    /// <summary>What the priorities are called on screen. Not "High" or "Medium": those are the names of Compress's presets.</summary>
+    internal static string Label(Priority p) => p switch
+    {
+        Priority.High => "Much too big", Priority.Medium => "Too big", Priority.Low => "A bit big", Priority.Leave => "Good size", _ => "Can't tell",
+    };
+
     private static bool Shown(string view, LibraryRow v) => view switch
     {
         "Worth" => v.Facts!.WorthIt, "High" => v.Priority == Priority.High, "Medium" => v.Priority == Priority.Medium, "Low" => v.Priority == Priority.Low,
@@ -224,10 +247,10 @@ public sealed partial class LibraryViewModel : ObservableObject
     };
     private string Count(string label, string view) => $"{label} {(_root?.Videos.Count(v => Shown(view, v)) ?? 0):N0}";
     public string WorthText => Count("Worth compressing", "Worth");
-    public string HighText => Count("High", "High");
-    public string MediumText => Count("Medium", "Medium");
-    public string LowText => Count("Low", "Low");
-    public string LeaveText => Count("Leave alone", "Leave");
+    public string HighText => Count(Label(Priority.High), "High");
+    public string MediumText => Count(Label(Priority.Medium), "Medium");
+    public string LowText => Count(Label(Priority.Low), "Low");
+    public string LeaveText => Count(Label(Priority.Leave), "Leave");
     public string PlexText => Count("For Plex Direct Play", "Plex");
     public string AllText => Count("Everything", "All");
 
@@ -249,7 +272,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     }
     private string Head(string label, string by) => label + (_sort != by ? "" : _reverse == (by is "Name" or "Priority") ? "  ▾" : "  ▴");
     public string NameHead => Head("Name", "Name");
-    public string PriorityHead => Head("Priority", "Priority");
+    public string PriorityHead => Head("Rating", "Priority");
     public string SizeHead => Head("Size", "Size");
     public string SavesHead => Head("Could save", "Saves");
     public string KbpsHead => Head("Video bitrate", "Kbps");
@@ -286,6 +309,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     public void Opened()
     {
         if (IsBusy || !HasFolder) return;
+        CompressHistory.Renew();
         _ = _root == null ? BringBackAsync() : SyncSentAsync();
     }
 
@@ -372,6 +396,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         if ((_report ?? LibraryReport.Load(Folder)) is { } earlier) report.TakeOver(earlier);
         // Which ones Compress made: from the reports on this PC only. No file is opened for it, as a NAS opens few a second.
         // Compress itself looks inside the videos it is given.
+        CompressHistory.Renew();
         await Task.Run(() =>
         {
             foreach (var (f, i) in report.Files.Zip(infos))
@@ -426,6 +451,17 @@ public sealed partial class LibraryViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>The video with its length and bitrate as counted, when it was.</summary>
+    private MediaInfo Counted(LibraryRow f) => f.File!.Real is not { } r ? _infos[f] : _infos[f] with
+    {
+        DurationSeconds = r.Seconds,
+        Tracks = [.. _infos[f].Tracks.Select(t => t == _infos[f].Video.FirstOrDefault() ? t with { BitRate = (long)(r.Kbps * 1000), Bytes = r.Bytes, DurationSeconds = r.Seconds } : t)],
+    };
+
+    /// <summary>A test done here, or by Compress on the same video.</summary>
+    private static Trial? Known(LibraryRow f, MediaInfo info, CompressPreset preset) =>
+        f.File!.Trials?.GetValueOrDefault(preset) is { Believable: true } t ? t : CompressHistory.Measured(info, preset);
+
     private void JudgeFolder(LibraryRow folder)
     {
         var files = folder.Children.Where(c => c.IsFile).ToList();
@@ -433,10 +469,10 @@ public sealed partial class LibraryViewModel : ObservableObject
         var s = _main.Settings;
         var facts = files.Select(f =>
         {
-            var info = _infos[f];
+            var info = Counted(f);
             bool episode = Assessor.IsEpisode(f.Path, info.DurationSeconds, files.Count);
             var preset = episode ? s.LibraryEpisodePreset : s.LibraryFilmPreset;
-            return f.Facts = Assessor.Assess(info, episode, s.Compress, preset, _main.PlexCheck, f.File!.Trials?.GetValueOrDefault(preset), made: string.IsNullOrEmpty(f.File.Made) ? null : f.File.Made);
+            return f.Facts = Assessor.Assess(info, episode, s.Compress, preset, _main.PlexCheck, Known(f, info, preset), made: string.IsNullOrEmpty(f.File.Made) ? null : f.File.Made);
         }).ToList();
         // The tested episodes speak for the others of the season, when they agree.
         var tested = facts.Where(a => a is { IsEpisode: true, Trial: not null, Made: null }).ToList();
@@ -444,7 +480,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         {
             var average = Assessor.Average([.. tested.Select(a => a.Trial!)]);
             foreach (var f in files.Where(f => f.Facts is { IsEpisode: true, Trial: null, Plan: not null, Made: null } a && tested.Any(t => t.Plan!.Kind == a.Plan!.Kind)))
-                f.Facts = Assessor.Assess(_infos[f], true, s.Compress, f.Facts!.Preset, _main.PlexCheck, average, shared: true);
+                f.Facts = Assessor.Assess(Counted(f), true, s.Compress, f.Facts!.Preset, _main.PlexCheck, average, shared: true);
         }
         Assessor.Rank([.. files.Select(f => f.Facts!)]);
     }
@@ -473,7 +509,9 @@ public sealed partial class LibraryViewModel : ObservableObject
                 {
                     var o = _main.Settings.Compress.Clone();
                     o.Preset = a.Preset;
-                    var (best, _) = await c.TestAsync(a.Plan!, o, null, ct);
+                    var plan = await c.MeasureAsync(a.Plan!, o, ct);
+                    v.File.Real = c.LastMeasured;
+                    var (best, _) = await c.TestAsync(plan, o, null, ct);
                     (v.File.Trials ??= [])[a.Preset] = best;
                     _report!.Save();
                 }
@@ -487,7 +525,7 @@ public sealed partial class LibraryViewModel : ObservableObject
                 if (first.Count < g.Count)
                 {
                     var shares = first.Where(v => v.File!.Trials?.ContainsKey(v.Facts!.Preset) == true)
-                        .Select(v => Assessor.Assess(_infos[v], true, _main.Settings.Compress, v.Facts!.Preset, _main.PlexCheck, v.File!.Trials![v.Facts.Preset]).SavesShare).ToList();
+                        .Select(v => Assessor.Assess(Counted(v), true, _main.Settings.Compress, v.Facts!.Preset, _main.PlexCheck, v.File!.Trials![v.Facts.Preset]).SavesShare).ToList();
                     if (Assessor.Disagree(shares))
                     {
                         var rest = g.Except(first).ToList();

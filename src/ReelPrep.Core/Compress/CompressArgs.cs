@@ -44,6 +44,12 @@ public static class CompressArgs
         _ => ("p4", false),
     };
 
+    /// <summary>
+    /// Every picture, at exactly the time it had. Without this ffmpeg fits the pictures to the frame rate the file claims, and
+    /// throws some away when that is a little too low (files marked 23.81 that really run at 23.976 lose one every 6 seconds).
+    /// </summary>
+    public static readonly IReadOnlyList<string> EveryPicture = ["-fps_mode", "vfr", "-enc_time_base", "demux"];
+
     public static List<string> Encoder(EncodeSetting s, EncoderInfo enc, bool card, CompressSpeed speed = CompressSpeed.Fast)
     {
         List<string> a;
@@ -73,7 +79,7 @@ public static class CompressArgs
         var a = new List<string> { "-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats" };
         if (card) a.AddRange(["-hwaccel", "cuda"]);
         a.AddRange(["-i", p.Info.Path, .. LooseRunner.Inputs(p.Merge), "-map", $"0:{p.Video.Id}"]);
-        AddRest(a, p, () => a.AddRange(["-vf", Filters(p, enc), .. Encoder(s, enc, card, speed), "-metadata:s:v:0", "title=Video"]));
+        AddRest(a, p, () => a.AddRange(["-vf", Filters(p, enc), .. Encoder(s, enc, card, speed), "-fps_mode:v:0", "vfr", "-enc_time_base:v:0", "demux", "-metadata:s:v:0", "title=Video"]));
         if (mark != null) a.AddRange(["-metadata", "encoding_tool=" + mark]);
         a.AddRange(["-max_muxing_queue_size", "9999", "-f", "matroska", target]);
         return a;

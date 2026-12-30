@@ -19,6 +19,9 @@ public sealed class FaithfulTests(MediaFixture media)
         Assert.Contains("missing", Faithful.Picture(film, [.. film.Where(t => t < 99)]));
         Assert.Contains("starts at", Faithful.Picture(film, [.. film.Select(t => t + 0.2)]));
         Assert.Contains("where the original has none", Faithful.Picture([.. film.Where(t => t is < 20 or > 21)], film));
+        Assert.Null(Faithful.Lost(film, [.. film.Skip(3)]));
+        Assert.Contains("pictures are missing", Faithful.Lost(film, [.. film.Where((_, i) => i % 144 != 0)])); // one every 6 seconds: no hole, but it stutters
+        Assert.Null(Faithful.Lost(film, [.. film.Where((_, i) => i % 2 == 0)])); // pictures stored in two halves
         var sound = Every(0.032, 0, 100);
         Assert.Null(Faithful.Sound(sound, Every(0.0213, 0, 100), 1));
         Assert.Contains("ends at", Faithful.Sound(sound, Every(0.0213, 0, 98), 1));

@@ -269,7 +269,7 @@ public sealed partial class Runner(TaskChain chain, ToolSet tools, string root, 
             bool ffmpeg = toolSteps.Any(t => t.Tool == ToolId.Ffmpeg);
             var sound = plan.Info.Audio.Where(a => !plan.Tracks.Any(c => c.Track.Id == a.Id && c.Action == TrackAction.Drop)).Select(a => a.Id).ToList();
             bool newPicture = plan.Tracks.Any(c => c.Track.Id == picture.Id && c.Action == TrackAction.Convert);
-            if (ffmpeg && await Faithful.CompareAsync(tools, plan.Path, picture.Id, sound, target, ct, newPicture) is { } different)
+            if (ffmpeg && await Faithful.CompareAsync(tools, plan.Path, picture.Id, sound, target, ct, newPicture, newPicture && Faithful.Countable(picture)) is { } different)
                 return (new FileResult(FileOutcome.Failed, "The new file isn't like the original, so the original was kept: " + different, row.Path, row.Size), null);
         }
         // A video Compress made stays recognisable, whatever is done to it afterwards.

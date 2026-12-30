@@ -144,7 +144,7 @@ public sealed class PlexCheckTests(MediaFixture media)
     public void Uses_nvenc_and_falls_back_to_the_cpu()
     {
         var v = new Track { Id = 0, TypeIndex = 0, Type = TrackType.Video, Codec = "mpeg4", BitRate = 1_500_000, Width = 640, Height = 272 };
-        var info = new MediaInfo { Path = @"C:\x\Film.avi", Size = 1, DurationSeconds = 100, Container = "avi", Tracks = [v] };
+        var info = new MediaInfo { Path = @"C:\x\Film.avi", Size = 19_300_000, DurationSeconds = 100, Container = "avi", Tracks = [v] };
         var task = new PlexCheckTask();
         var plan = task.Plan(info, new PlexCheckOptions());
         Assert.Equal(FileAction.Rewrite, plan.Action);

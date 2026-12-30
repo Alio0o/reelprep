@@ -71,10 +71,19 @@ public static partial class CompressMark
 public sealed partial class CompressHistory
 {
     private readonly Dictionary<long, string> _sizes = [];
+    private readonly HashSet<string> _waited = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string Path, CompressPreset Preset), (Trial Trial, DateTime Day)> _trials = [];
 
     [GeneratedRegex("^\"OK\",.*?\"Rewrite\",\"((?:[^\"]|\"\")*)\",.*?,\"\\d+\",\"(\\d+)\",\"[^\"]*(?:\"\"[^\"]*)*\"$")] private static partial Regex Done();
 
-    private static readonly Lazy<CompressHistory> Here = new(() => Load(Paths.DataDir));
+    [GeneratedRegex("^\"WAITING\",.*?\"Rewrite\",\"((?:[^\"]|\"\")*)\"")] private static partial Regex Waited();
+    [GeneratedRegex(@"^=+ (.+?) =+$")] private static partial Regex Header();
+    [GeneratedRegex(@"^(?:Picked|Own size at) quality ([\d.]+): (?:about )?(\d+) kb/s(?:, score ([\d.]+))?")] private static partial Regex Picked();
+
+    private static CompressHistory? _here;
+    private static CompressHistory Here => _here ??= Load(Paths.DataDir);
+    /// <summary>Reads the reports again the next time they're needed: Compress has written new ones.</summary>
+    public static void Renew() => _here = null;
 
     /// <summary>
     /// "Medium, Fast p4" when Compress made this file: by the mark inside it, or (made by 1.5 or older) the day, by the
@@ -85,28 +94,66 @@ public sealed partial class CompressHistory
     {
         if (!MayBe(info)) return null;
         if (open && CompressMark.Read(info.Path) is { } mark) return CompressMark.SettingsOf(mark);
-        return Here.Value.Find(info.Size);
+        if (Here.Find(info.Size) is { } day) return day;
+        // It was finished while the original was in use and put in place later, so no report knows its size. These few are asked.
+        return !open && Here._waited.Contains(info.Path) && CompressMark.Read(info.Path) is { } late ? CompressMark.SettingsOf(late) : null;
     }
 
     /// <summary>Compress only makes H.265 in MKV.</summary>
     public static bool MayBe(MediaInfo info) => info.IsMatroska && info.Video.FirstOrDefault() is { } v && Codecs.Key(v.Codec) == "hevc";
+
+    /// <summary>What Compress measured on this video with a preset, when the video hasn't changed since; also when it then left it alone.</summary>
+    public static Trial? Measured(MediaInfo info, CompressPreset preset) => Here.Test(info, preset);
+
+    public Trial? Test(MediaInfo info, CompressPreset preset) =>
+        _trials.TryGetValue((info.Path.ToUpperInvariant(), preset), out var t) && info.ModifiedUtc < t.Day ? t.Trial : null;
 
     public static CompressHistory Load(string dataDir)
     {
         var h = new CompressHistory();
         var runs = Path.Join(dataDir, "runs");
         if (!Directory.Exists(runs)) return h;
-        foreach (var dir in Directory.EnumerateDirectories(runs, "* Compress*"))
+        foreach (var dir in Directory.EnumerateDirectories(runs, "* Compress*").Order(StringComparer.Ordinal))
         {
+            h.ReadTests(dir);
             try
             {
                 using var csv = new StreamReader(new FileStream(Path.Join(dir, "summary.csv"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
                 while (csv.ReadLine() is { } line)
-                    if (Done().Match(line) is { Success: true } m) h._sizes[long.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)] = Path.GetFileName(dir)[..10];
+                    if (Waited().Match(line) is { Success: true } w) h._waited.Add(w.Groups[1].Value.Replace("\"\"", "\""));
+                    else if (Done().Match(line) is { Success: true } m) h._sizes[long.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)] = Path.GetFileName(dir)[..10];
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return h;
+    }
+
+    private void ReadTests(string dir)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (!DateTime.TryParseExact(Path.GetFileName(dir).Split(' ') is [var d, var t, ..] ? $"{d} {t}" : "", "yyyy-MM-dd HHmmss", inv, System.Globalization.DateTimeStyles.AssumeLocal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var day)) return;
+        try
+        {
+            using var log = new StreamReader(new FileStream(Path.Join(dir, "tool-output.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            CompressPreset? preset = null;
+            string? file = null;
+            while (log.ReadLine() is { } line)
+            {
+                if (preset == null && line.StartsWith("Preset: ", StringComparison.Ordinal))
+                {
+                    if (!Enum.TryParse<CompressPreset>(line[8..], out var p) || p == CompressPreset.Custom) return;
+                    preset = p;
+                }
+                else if (Header().Match(line) is { Success: true } h) file = h.Groups[1].Value.ToUpperInvariant();
+                else if (preset is { } known && file != null && Picked().Match(line) is { Success: true } m)
+                {
+                    double score = m.Groups[3].Success ? double.Parse(m.Groups[3].Value, inv) : PresetGoal.Of(known).Score;
+                    var trial = new Trial(new(double.Parse(m.Groups[1].Value, inv)), double.Parse(m.Groups[2].Value, inv), score, score);
+                    if (trial.Believable) _trials[(file, known)] = (trial, day);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>The day it was compressed ("2026-12-29"), or null.</summary>

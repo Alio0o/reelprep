@@ -79,7 +79,7 @@ public sealed record Track
 }
 
 /// <summary>What a probe found in one file.</summary>
-public sealed class MediaInfo
+public sealed record MediaInfo
 {
     public required string Path { get; init; }
     public long Size { get; init; }

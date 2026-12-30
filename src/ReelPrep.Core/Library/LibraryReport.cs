@@ -13,6 +13,8 @@ public sealed class LibraryFile
     public DateTime ModifiedUtc { get; set; }
     /// <summary>Quality tests done, by preset.</summary>
     public Dictionary<CompressPreset, Trial>? Trials { get; set; }
+    /// <summary>The picture as counted from the whole file, when it was tested. Goes before anything the file says about itself.</summary>
+    public Measured? Real { get; set; }
     /// <summary>Sent to Compress or Plex Direct Play from here.</summary>
     public bool ToCompress { get; set; }
     /// <summary>Loose subtitles that Plex Direct Play would put in, move or remove, and those to check by hand.</summary>
@@ -61,6 +63,6 @@ public sealed class LibraryReport
         var old = earlier.Files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
         foreach (var f in Files)
             if (old.TryGetValue(f.Path, out var o) && o.Size == f.Size && o.ModifiedUtc == f.ModifiedUtc)
-                (f.Trials, f.ToCompress, f.ToDirect, f.Made) = (o.Trials, o.ToCompress, o.ToDirect, o.Made);
+                (f.Trials, f.Real, f.ToCompress, f.ToDirect, f.Made) = (o.Trials, o.Real, o.ToCompress, o.ToDirect, o.Made);
     }
 }

@@ -76,6 +76,8 @@ public sealed record EncodeSetting(double Quality, int? Kbps = null)
 public sealed record Trial(EncodeSetting Setting, double VideoKbps, double Score, double Low)
 {
     public double Lost => Math.Max(0, 100 - Score);
+    /// <summary>A lower score says the test went wrong (other pictures were compared), not that the picture is poor.</summary>
+    public bool Believable => Score >= 60;
 }
 
 public sealed record AudioPlan(Track Track, bool Copy, int Channels, int Kbps, bool Commentary)
@@ -115,8 +117,8 @@ public sealed class CompressPlan
 
     public long EstimateSize(double videoKbps) => (long)(videoKbps * 125 * Duration * 1.003) + OtherBytes;
 
-    /// <summary>The original's video bitrate, worked out from the file size when the file doesn't say.</summary>
-    public double SourceVideoKbps => Video.BitRate > 0 ? Video.BitRate / 1000.0 : VideoEncode.SourceKbps(Video, Info);
+    /// <summary>The original's video bitrate, worked out from the file size when the file doesn't say, or says what can't be.</summary>
+    public double SourceVideoKbps => VideoEncode.SourceKbps(Video, Info);
 
     public static CompressPlan Make(MediaInfo info, CompressOptions o)
     {

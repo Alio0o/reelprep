@@ -38,9 +38,10 @@ public sealed class Assessment
         Priority.Unknown => "The video's size or length can't be read",
         Priority.Leave when Made != null => $"Already compressed by ReelPrep ({Made})",
         Priority.Leave when Lean => "Already small for its length and picture; compressing it again would only cost quality",
+        Priority.Leave when Trial != null => "Tested: compressing it would save too little to be worth it",
         Priority.Leave => "Compressing it would save too little to be worth it",
-        _ => (Trial == null ? "Estimated" : TrialShared ? "From tests of this season" : $"Tested: {Trial.Score:0}/100")
-             + $" · {VideoKbps:N0} kb/s now, about {(Trial?.VideoKbps ?? Assessor.ExpectedKbps(Plan!, Preset)):N0} after",
+        _ => $"{(Trial == null ? "Guess: " : "")}{(Trial?.VideoKbps ?? Assessor.ExpectedKbps(Plan!, Preset)):N0} kb/s is enough"
+             + (Trial == null ? "" : TrialShared ? ", from tests of this season" : $", tested at {Trial.Score:0}/100"),
     };
 }
 
@@ -92,19 +93,47 @@ public static partial class Assessor
         };
     }
 
-    /// <summary>Sets the priorities of one folder's videos. A season counts as a whole: small savings per episode add up.</summary>
+    /// <summary>
+    /// Sets the priorities of one folder's videos: how far each is above the bitrate its picture needs. That is a rate, so 20 minutes
+    /// and an hour are judged alike. What it frees in all only keeps trifles down; a season counts as a whole there.
+    /// </summary>
     public static void Rank(IReadOnlyList<Assessment> folder)
     {
         long season = folder.Where(a => a.IsEpisode).Sum(a => a.Saves);
         foreach (var a in folder.Where(a => a.Plan != null))
         {
             long total = a.IsEpisode ? season : a.Saves;
-            a.Priority = a.SavesShare >= 0.4 && total >= 4 * GB ? Priority.High
-                : a.SavesShare >= 0.3 && total >= 1 * GB ? Priority.Medium
+            a.Priority = a.SavesShare >= 0.4 && total >= 1 * GB ? Priority.High
+                : a.SavesShare >= 0.3 && total >= 300 * MB ? Priority.Medium
                 : a.SavesShare >= 0.15 && a.Saves >= 40 * MB ? Priority.Low
                 : Priority.Leave;
         }
     }
+
+    /// <summary>"Seasons 1–3, 5" for folders named so, or null when one of them isn't a season.</summary>
+    public static string? Seasons(IEnumerable<string> folders)
+    {
+        var n = new SortedSet<int>();
+        foreach (var f in folders)
+        {
+            if (SeasonNumber().Match(f) is not { Success: true } m) return null;
+            n.Add(int.Parse(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (n.Count == 0) return null;
+        var parts = new List<string>();
+        for (int from = n.Min; ;)
+        {
+            int to = from;
+            while (n.Contains(to + 1)) to++;
+            parts.Add(from == to ? $"{from}" : to == from + 1 ? $"{from}, {to}" : $"{from}–{to}");
+            if (to == n.Max) break;
+            from = n.First(x => x > to);
+        }
+        return (n.Count == 1 ? "Season " : "Seasons ") + string.Join(", ", parts);
+    }
+
+    [GeneratedRegex(@"\b(?:season|series|staffel)[ ._-]?0*(\d{1,3})\b(?!\s*[-–]\s*\d)|\bS0*(\d{1,2})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex SeasonNumber();
 
     // ---------- films and episodes ----------
 

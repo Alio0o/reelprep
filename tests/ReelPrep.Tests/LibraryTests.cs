@@ -43,7 +43,7 @@ public class LibraryTests
         var generous = Video(@"X:\Films\Short (2020).mkv", 40, 10500);
         Assert.InRange(tight.Size / (double)generous.Size, 0.9, 1.1);
         Assert.Equal(Priority.Leave, Alone(tight));
-        Assert.Equal(Priority.Medium, Alone(generous));
+        Assert.Equal(Priority.High, Alone(generous));
     }
 
     [Fact]
@@ -76,6 +76,72 @@ public class LibraryTests
         Assessor.Rank(season);
         Assert.All(season, a => Assert.Equal(Priority.High, a.Priority));
         Assert.True(season.Sum(a => a.Saves) > 4 * GB);
+    }
+
+    [Fact]
+    public void A_bitrate_that_cant_be_true_is_not_believed()
+    {
+        static MediaInfo Says(MediaInfo i, long bitRate) => i with { Tracks = [.. i.Tracks.Select(t => t.Type == TrackType.Video ? t with { BitRate = bitRate } : t)] };
+        var real = Video(@"X:\TV\Show\Season 1\Show S01E01.mkv", 45, 5000);
+        foreach (var lie in new[] { 900_000L, 40_000_000L })
+            Assert.InRange(Judge(Says(real, lie), true).VideoKbps, 4700, 5300);
+        Assert.Equal(5000, Judge(real, true).VideoKbps);
+        // Sound that takes most of the file, without saying so: the video's own word stands.
+        var lossless = Says(Video(@"X:\Films\Disc (2020).mkv", 100, 9000), 5_000_000);
+        lossless = lossless with { Tracks = [.. lossless.Tracks.Select(t => t.Type == TrackType.Audio ? t with { BitRate = 0 } : t)] };
+        Assert.Equal(5000, Judge(lossless, false).VideoKbps);
+    }
+
+    [Theory]
+    [InlineData(21)]
+    [InlineData(45)]
+    [InlineData(60)]
+    public void Short_and_long_episodes_at_the_same_bitrate_are_rated_alike(double minutes)
+    {
+        var season = Enumerable.Range(1, 10).Select(n => Judge(Video($@"X:\TV\Show\Season 1\Show S01E{n:00}.mkv", minutes, 5000), true)).ToList();
+        Assessor.Rank(season);
+        Assert.All(season, a => Assert.Equal(Priority.High, a.Priority));
+    }
+
+    [Fact]
+    public void Seasons_are_named_briefly()
+    {
+        Assert.Equal("Seasons 1–3, 5", Assessor.Seasons(["NCIS Season 5", "NCIS Season 1", "NCIS Season 2", "NCIS Season 3"]));
+        Assert.Equal("Seasons 4, 5, 10", Assessor.Seasons(["Friends S04", "Friends S05", "Friends S10"]));
+        Assert.Equal("Season 21", Assessor.Seasons(["Show (2005) S21"]));
+        Assert.Null(Assessor.Seasons(["Season 1", "Extras"]));
+        Assert.Null(Assessor.Seasons([]));
+    }
+
+    [Fact]
+    public void What_Compress_measured_is_known_from_its_reports()
+    {
+        var root = Directory.CreateTempSubdirectory("reelprep-tests").FullName;
+        try
+        {
+            var run = Directory.CreateDirectory(Path.Join(root, "runs", "2026-12-29 131839 Compress")).FullName;
+            File.WriteAllText(Path.Join(run, "tool-output.log"), """
+                Preset: Medium
+
+                ================ X:\TV\Show\Season 2\Show S02E06.mkv ================
+                Sample at quality 27.7: 3783 kb/s, score 95.06, worst moments 89.56
+                Picked quality 27.7: about 3783 kb/s, score 95.1
+
+                ================ X:\TV\Show\Season 2\Show S02E07.mkv ================
+                Picked quality 28.6: about 3956 kb/s, score 23.3
+                """);
+            File.WriteAllText(Path.Join(run, "summary.csv"), "");
+            var h = CompressHistory.Load(root);
+            var info = Video(@"X:\TV\Show\Season 2\Show S02E06.mkv", 42, 4200);
+            var t = h.Test(info, CompressPreset.Medium);
+            Assert.Equal((27.7, 3783.0, 95.1), (t!.Setting.Quality, t.VideoKbps, t.Score));
+            Assert.Null(h.Test(info, CompressPreset.Small));
+            var a = Judge(info, true, t);
+            Assessor.Rank([a]);
+            Assert.Equal(Priority.Leave, a.Priority); // Compress left it alone, so it isn't suggested again
+            Assert.Null(h.Test(Video(@"X:\TV\Show\Season 2\Show S02E07.mkv", 42, 4200), CompressPreset.Medium)); // a test that went wrong counts for nothing
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     [Fact]

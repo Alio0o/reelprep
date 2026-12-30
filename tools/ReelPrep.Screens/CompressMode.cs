@@ -33,6 +33,8 @@ internal static class CompressMode
         foreach (var a in plan.Audio) Console.WriteLine("  audio " + a.Describe());
         foreach (var s in plan.Subtitles) Console.WriteLine("  subtitle " + s.Track.Describe());
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        plan = await c.MeasureAsync(plan, o, default);
+        Console.WriteLine($"counted: {plan.SourceVideoKbps:0} kb/s, {plan.Duration:0.0} s ({clock.Elapsed.TotalSeconds:0.0} s)");
         int cq = Array.IndexOf(args, "--quality"); // convert at this quality, no test
         if (cq >= 0)
         {

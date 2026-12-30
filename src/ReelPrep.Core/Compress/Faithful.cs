@@ -16,17 +16,18 @@ public static class Faithful
     public const double Gap = 5;
 
     /// <summary>Null when it's faithful, otherwise what's wrong. <paramref name="audio"/>: the original's tracks, in the order the new file has them.</summary>
-    public static async Task<string?> CompareAsync(ToolSet tools, string original, int video, IReadOnlyList<int> audio, string made, CancellationToken ct, bool newPicture = false)
+    public static async Task<string?> CompareAsync(ToolSet tools, string original, int video, IReadOnlyList<int> audio, string made, CancellationToken ct, bool newPicture = false, bool everyPicture = false, Times? known = null)
     {
         if (!tools.Has(ToolId.Ffprobe)) return null;
         var ffprobe = tools.PathOf(ToolId.Ffprobe);
-        var read = await Task.WhenAll(ReadAsync(ffprobe, original, ct), ReadAsync(ffprobe, made, ct));
+        var read = await Task.WhenAll(known != null ? Task.FromResult(known) : ReadAsync(ffprobe, original, ct), ReadAsync(ffprobe, made, ct));
         var (from, to) = (read[0], read[1]);
         if (to.Video < 0) return "it has no picture.";
         if (from.Empty(video)) return "the original has no picture in it, so there's nothing to compare with.";
         if (to.Empty(to.Video)) return "it has no picture.";
         if (to.Audio.Count < audio.Count) return "a sound track is missing.";
         if (Picture(from.Of(video, from.Origin), to.Of(to.Video, 0)) is { } p) return p;
+        if (everyPicture && Lost(from.Of(video, from.Origin), to.Of(to.Video, 0)) is { } lost) return lost;
         if (Jumps(from.JumpsOf(video, from.Origin), to.JumpsOf(to.Video, 0), newPicture) is { } j) return j;
         if (to.Apart >= Layout.TooFar) return $"sound and picture lie {to.Apart:0} seconds apart in it.";
         for (int i = 0; i < audio.Count; i++)
@@ -41,6 +42,20 @@ public static class Faithful
         if (Math.Abs(after[0] - before[0]) > Start) return $"the picture starts at {after[0]:0.00} instead of {before[0]:0.00} seconds.";
         if (Missing(before, after, Hole) is { } gone) return $"the picture is missing at {At(gone)}.";
         return Missing(after, before, Hole) is { } extra ? $"there is a picture at {At(extra)} where the original has none." : null;
+    }
+
+    /// <summary>Formats where every packet is a picture. Old ones (DivX) hold empty packets, which can't be counted.</summary>
+    public static bool Countable(Track video) => video.FieldOrder is not ("tt" or "bb" or "tb" or "bt") && Codecs.Key(video.Codec) is ("hevc" or "h.264" or "av1" or "vp9");
+
+    /// <summary>
+    /// Single pictures gone here and there leave no hole to see, but the film stutters. A few are allowed (broken ones in the original);
+    /// about half gone means the original holds its pictures in two parts each.
+    /// </summary>
+    internal static string? Lost(IReadOnlyList<double> before, IReadOnlyList<double> after)
+    {
+        int lost = before.Count - after.Count;
+        return lost > Math.Max(5, before.Count * 0.001) && lost < before.Count * 0.4
+            ? string.Create(CultureInfo.InvariantCulture, $"{lost:N0} of its {before.Count:N0} pictures are missing.") : null;
     }
 
     internal static string? Sound(IReadOnlyList<double> before, IReadOnlyList<double> after, int track)
@@ -76,7 +91,7 @@ public static class Faithful
 
     private static string At(double s) => TimeSpan.FromSeconds(Math.Max(0, s)).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
 
-    private sealed record Times(double Origin, int Video, List<int> Audio, Dictionary<int, List<double>> Tracks, HashSet<int> Unclear, Dictionary<int, List<double>> Keys, double Apart)
+    public sealed record Times(double Origin, int Video, List<int> Audio, Dictionary<int, List<double>> Tracks, HashSet<int> Unclear, Dictionary<int, List<double>> Keys, double Apart, Dictionary<int, long> Bytes)
     {
         /// <summary>A track with nothing in it at all, not even packets without a time.</summary>
         public bool Empty(int track) => !Tracks.ContainsKey(track) && !Unclear.Contains(track);
@@ -93,7 +108,20 @@ public static class Faithful
         }
     }
 
-    private static async Task<Times> ReadAsync(string ffprobe, string file, CancellationToken ct)
+    /// <summary>
+    /// What a file really holds, counted from its pictures instead of taken from its labels: those are written by whatever made
+    /// the file, and are often wrong. Null when the pictures carry no times.
+    /// </summary>
+    internal static Measured? Measure(Times t, int video)
+    {
+        var shown = t.Of(video, 0);
+        if (shown.Count < 24) return null;
+        var gaps = shown.Zip(shown.Skip(1), (a, b) => b - a).Where(g => g > 0).Order().ToList();
+        double seconds = shown[^1] - shown[0] + (gaps.Count > 0 ? gaps[gaps.Count / 2] : 0);
+        return seconds <= 0 ? null : new(shown.Count, seconds, (shown.Count - 1) / (shown[^1] - shown[0]), t.Bytes.GetValueOrDefault(video));
+    }
+
+    internal static async Task<Times> ReadAsync(string ffprobe, string file, CancellationToken ct)
     {
         double origin = 0;
         int video = -1;
@@ -108,20 +136,22 @@ public static class Faithful
         }
         var tracks = new Dictionary<int, List<double>>();
         var none = new Dictionary<int, int>();
+        var bytes = new Dictionary<int, long>();
         var keys = new Dictionary<int, List<double>>();
         // How far sound and picture lie from each other in the file, counted when the one behind turns up.
         var latest = audio.ToDictionary(a => a, _ => double.NaN);
         double shown = double.NaN, apart = 0;
-        await ProcessRunner.RunAsync(ffprobe, ["-v", "error", "-show_entries", "packet=stream_index,pts_time,flags", "-of", "csv=p=0", file], line =>
+        await ProcessRunner.RunAsync(ffprobe, ["-v", "error", "-show_entries", "packet=stream_index,pts_time,size,flags", "-of", "csv=p=0", file], line =>
         {
             var f = line.Split(',');
             if (f.Length < 2 || !int.TryParse(f[0], out var id)) return;
+            if (f.Length > 2 && long.TryParse(f[2], out var size)) bytes[id] = bytes.GetValueOrDefault(id) + size;
             if (Number(f[1]) is { } t)
             {
                 if (!tracks.TryGetValue(id, out var list)) tracks[id] = list = []; list.Add(t);
                 if (id == video)
                 {
-                    if (f.Length > 2 && f[2].StartsWith('K')) { if (!keys.TryGetValue(id, out var k)) keys[id] = k = []; k.Add(t); }
+                    if (f.Length > 3 && f[3].StartsWith('K')) { if (!keys.TryGetValue(id, out var k)) keys[id] = k = []; k.Add(t); }
                     foreach (var a in latest.Values) if (a - t > apart) apart = a - t;
                     if (!(shown >= t)) shown = t;
                 }
@@ -131,8 +161,14 @@ public static class Faithful
         }, ct: ct);
         // A track where many packets carry no time can't be judged.
         var unclear = none.Where(n => n.Value * 20 > n.Value + (tracks.TryGetValue(n.Key, out var l) ? l.Count : 0)).Select(n => n.Key).ToHashSet();
-        return new(origin, video, audio, tracks, unclear, keys, apart);
+        return new(origin, video, audio, tracks, unclear, keys, apart, bytes);
     }
 
     private static double? Number(string s) => double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+}
+
+/// <summary>A picture track as it really is: counted, not as its labels say.</summary>
+public sealed record Measured(int Pictures, double Seconds, double Rate, long Bytes)
+{
+    public double Kbps => Bytes / 125.0 / Seconds;
 }

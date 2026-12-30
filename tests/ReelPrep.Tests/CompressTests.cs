@@ -250,6 +250,37 @@ public class CompressRunTests(MediaFixture media)
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(big)!, "*" + Core.Paths.PartialSuffix));
     }
 
+    /// <summary>Many files claim 23.81 pictures a second (42 ms each) and run at 23.976. Fitted to the claim, one is lost every 6 seconds.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_wrong_frame_rate_loses_no_picture(bool card)
+    {
+        Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var enc = await EncoderCheck.DetectAsync(media.Tools, default);
+        if (card && !enc.GraphicsCard) return;
+        var dir = Directory.CreateDirectory(Path.Join(media.Copy(), "rate" + card)).FullName;
+        string plain = Path.Join(dir, "plain.mkv"), film = Path.Join(dir, "Wrong Rate (2004).mkv");
+        async Task<string> Run(Core.Tools.ToolId tool, params string[] a) { var r = await Core.Tools.ProcessRunner.RunAsync(media.Tools.PathOf(tool), a); Assert.True(r.Ok, r.All); return r.Output; }
+        await Run(Core.Tools.ToolId.Ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=480x270:r=24000/1001:d=60,noise=alls=3:allf=t", "-f", "lavfi", "-i", "sine=d=60",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", "-c:a", "ac3", plain);
+        File.Copy(plain, film);
+        await Run(Core.Tools.ToolId.Mkvpropedit, film, "--edit", "track:v1", "--set", "default-duration=42000000");
+        async Task<List<string>> Times(string f) => [.. (await Run(Core.Tools.ToolId.Ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", f))
+            .Split('\n').Select(l => l.Trim().Trim(',')).Where(l => l.Length > 0).Order(StringComparer.Ordinal)];
+        var before = await Times(film);
+        Assert.Contains("500/21", await Run(Core.Tools.ToolId.Ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", film));
+
+        var c = new Compressor(media.Tools, enc);
+        var o = new CompressOptions { Encoder = card ? EncoderChoice.GraphicsCard : EncoderChoice.Processor };
+        var plan = CompressPlan.Make(await c.ProbeAsync(film, default), o);
+        var (best, _) = await c.TestAsync(plan, o, null, default);
+        Assert.InRange(best.Score, 85, 100);
+        var r = await c.EncodeAsync(plan, best.Setting, o, null, default);
+        Assert.True(r.Outcome == FileOutcome.Replaced, r.Message);
+        Assert.Equal(before, await Times(film));
+    }
+
     /// <summary>Films as they come: black just before scenes, and sound that goes on long after the last picture. Neither is a fault.</summary>
     [Fact]
     public async Task Black_moments_and_sound_after_the_last_picture_are_no_fault()
