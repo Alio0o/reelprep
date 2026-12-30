@@ -114,6 +114,11 @@
                             <TextBlock Classes="secondary" Text="Convert with" VerticalAlignment="Center" />
                             <ToggleSwitch IsChecked="{Binding UseCard}" OnContent="Graphics card" OffContent="Processor" ToolTip.Tip="Graphics card: many times faster. Processor: works on every PC." />
                         </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanLimit}">
+                            <TextBlock Classes="secondary" Text="Bitrate limit" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding LimitNames}" SelectedIndex="{Binding LimitIndex}" MinWidth="130" ToolTip.Tip="The most video bitrate the preset may use. Sound comes on top (about 300 kb/s for 5.1).&#10;Automatic: the preset's own limit, right for most videos.&#10;A lower limit helps with old, grainy series: grain takes a lot of bitrate to copy.&#10;Clean videos stay below it anyway, so they hardly change." />
+                            <NumericUpDown Value="{Binding OwnLimit}" Minimum="300" Maximum="40000" Increment="100" FormatString="0" Width="120" IsVisible="{Binding IsOwnLimit}" />
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanPickSpeed}">
                             <TextBlock Classes="secondary" Text="Speed" VerticalAlignment="Center" />
                             <ComboBox ItemsSource="{Binding SpeedNames}" SelectedIndex="{Binding SpeedIndex}" MinWidth="130" ToolTip.Tip="All three give the same quality; only time and size differ.&#10;Fast (p4): the quickest.&#10;Medium (p5): about 2% smaller, nearly twice as long.&#10;Slow (p7): about 5% smaller, a little over twice as long.&#10;p4 to p7 is how hard an NVIDIA card works on each picture." />

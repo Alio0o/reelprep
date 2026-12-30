@@ -16,7 +16,8 @@ public static partial class CompressMark
 
     /// <param name="how">The effort, e.g. "Fast p4" or "processor".</param>
     /// <param name="ffmpeg">From <see cref="FfmpegNameAsync"/>.</param>
-    public static string Text(string ffmpeg, CompressPreset preset, string how) => $"ReelPrep ({ffmpeg}: {preset}, {how})";
+    public static string Text(string ffmpeg, CompressPreset preset, string how, int maxKbps = 0) =>
+        $"ReelPrep ({ffmpeg}: {preset}, {how}{(maxKbps > 0 ? $", max {maxKbps} kbps" : "")})";
 
     /// <summary>"Lavf63.16.100": the name this ffmpeg writes in the files it makes. Just "ffmpeg" when it doesn't say.</summary>
     public static async Task<string> FfmpegNameAsync(ToolSet tools, CancellationToken ct) =>

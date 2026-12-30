@@ -508,7 +508,7 @@ public sealed partial class LibraryViewModel : ObservableObject
                 try
                 {
                     var o = _main.Settings.Compress.Clone();
-                    o.Preset = a.Preset;
+                    (o.Preset, o.MaxKbps) = (a.Preset, 0); // what the preset itself needs: kept, and used with any limit
                     var plan = await c.MeasureAsync(a.Plan!, o, ct);
                     v.File.Real = c.LastMeasured;
                     var (best, _) = await c.TestAsync(plan, o, null, ct);

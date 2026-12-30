@@ -19,7 +19,7 @@ public static class QualitySearch
     public static double? Next(PresetGoal goal, IReadOnlyList<Trial> trials)
     {
         if (trials.Count == 0) return goal.StartQuality;
-        if (trials.Count >= MostTrials) return null;
+        if (trials.Count >= MostTrials || AtLimit(goal, trials) != null) return null;
         var last = trials[^1];
         double q = last.Setting.Quality, next;
         if (last.VideoKbps > goal.CapKbps * 1.03 && last.Score <= goal.Score + goal.Slack)
@@ -36,6 +36,24 @@ public static class QualitySearch
         return trials.Any(t => Math.Abs(t.Setting.Quality - next) < 0.25) ? null : next;
     }
 
+    /// <summary>
+    /// The setting that just keeps to the bitrate limit, worked out from two trials close on either side of it: bitrate and score run
+    /// evenly between them, so a third trial there would tell nothing new. Null when the limit isn't what decides, or they're too far apart.
+    /// </summary>
+    private static Trial? AtLimit(PresetGoal goal, IReadOnlyList<Trial> trials)
+    {
+        if (trials.Count < 2) return null;
+        var over = trials[^1];
+        if (over.VideoKbps <= goal.CapKbps * 1.03 || over.Score > goal.Score + goal.Slack) return null;
+        var under = trials.Where(t => t.VideoKbps <= goal.CapKbps && t.Score < goal.Score && t.Setting.Quality > over.Setting.Quality).MaxBy(t => t.VideoKbps);
+        if (under == null || under.Setting.Quality - over.Setting.Quality > 3) return null;
+        double share = Math.Log(goal.CapKbps / under.VideoKbps) / Math.Log(over.VideoKbps / under.VideoKbps);
+        double quality = Math.Ceiling((under.Setting.Quality + (over.Setting.Quality - under.Setting.Quality) * share) * 10 - 1e-6) / 10;
+        share = (under.Setting.Quality - quality) / (under.Setting.Quality - over.Setting.Quality);
+        return new Trial(new(quality), under.VideoKbps * Math.Pow(over.VideoKbps / under.VideoKbps, share),
+            under.Score + (over.Score - under.Score) * share, under.Low + (over.Low - under.Low) * share);
+    }
+
     /// <summary>Score lost per step, from the two nearest trials (or a typical value).</summary>
     private static double Slope(IReadOnlyList<Trial> trials)
     {
@@ -48,6 +66,7 @@ public static class QualitySearch
 
     public static Trial Best(PresetGoal goal, IReadOnlyList<Trial> trials)
     {
+        if (AtLimit(goal, trials) is { } limit) return limit;
         if (trials[^1] is var last && Math.Abs(last.Score - goal.Score) <= Near(goal) && LandOn(goal, trials) is var landed && landed.VideoKbps <= goal.CapKbps * 1.05) return landed;
         var within = trials.Where(t => t.VideoKbps <= goal.CapKbps * 1.05).ToList();
         if (within.Count == 0) return trials.MinBy(t => t.VideoKbps)!;

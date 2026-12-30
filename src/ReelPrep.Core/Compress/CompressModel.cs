@@ -29,6 +29,9 @@ public sealed class CompressOptions
     public CompressPreset Preset { get; set; } = CompressPreset.Medium;
     /// <summary>Video bitrate for the Custom preset.</summary>
     public int CustomKbps { get; set; } = 2500;
+    /// <summary>The most video bitrate a preset may use, whatever quality it aims for; 0 leaves it to the preset. For grainy sources, where
+    /// the last points of score cost a great deal of bitrate.</summary>
+    public int MaxKbps { get; set; }
     public EncoderChoice Encoder { get; set; } = EncoderChoice.Auto;
     /// <summary>On the graphics card: quick, or slower for a slightly smaller file of the same quality.</summary>
     public CompressSpeed Speed { get; set; } = CompressSpeed.Fast;
@@ -47,7 +50,7 @@ public sealed class CompressOptions
 
     public CompressOptions Clone() => new()
     {
-        Preset = Preset, CustomKbps = CustomKbps, Encoder = Encoder, TestQuality = TestQuality, Speed = Speed, TestFirstOnly = TestFirstOnly, KeepOriginals = KeepOriginals,
+        Preset = Preset, CustomKbps = CustomKbps, MaxKbps = MaxKbps, Encoder = Encoder, TestQuality = TestQuality, Speed = Speed, TestFirstOnly = TestFirstOnly, KeepOriginals = KeepOriginals,
         AudioLanguages = [.. AudioLanguages], SubtitleLanguages = [.. SubtitleLanguages], LooseSubtitles = LooseSubtitles,
     };
 }

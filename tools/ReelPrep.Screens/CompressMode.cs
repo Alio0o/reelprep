@@ -4,7 +4,7 @@ using ReelPrep.Core.Tools;
 namespace ReelPrep.Screens;
 
 /// <summary>
-/// Compress from the command line: --compress &lt;file&gt; [small|library|high|ultra|&lt;kbps&gt;] [--cpu] [--fast|--medium|--slow] [--preview] [--to &lt;file&gt; | --replace]
+/// Compress from the command line: --compress &lt;file&gt; [small|library|high|ultra|&lt;kbps&gt;] [--cpu] [--fast|--medium|--slow] [--max <kbps>] [--preview] [--to &lt;file&gt; | --replace]
 /// Only measures by default. --to writes the compressed film somewhere else and leaves the original alone.
 /// </summary>
 internal static class CompressMode
@@ -19,6 +19,7 @@ internal static class CompressMode
     {
         var o = new CompressOptions();
         foreach (var s in Enum.GetValues<CompressSpeed>()) if (args.Contains("--" + s, StringComparer.OrdinalIgnoreCase)) o.Speed = s;
+        if (Array.IndexOf(args, "--max") is >= 0 and var m) { o.MaxKbps = int.Parse(args[m + 1]); args = [.. args[..m], .. args[(m + 2)..]]; }
         if (args.Contains("--cpu")) o.Encoder = EncoderChoice.Processor;
         var first = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "medium";
         if (int.TryParse(first, out var kbps)) (o.Preset, o.CustomKbps) = (CompressPreset.Custom, kbps);

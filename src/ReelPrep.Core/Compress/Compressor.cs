@@ -83,6 +83,16 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
 
     // ---------- finding the setting ----------
 
+    /// <summary>What the preset aims for in this video, with every limit on the bitrate. The search accepts a few percent over, so a limit
+    /// that was picked by hand counts a little lower.</summary>
+    internal static PresetGoal Goal(CompressPlan plan, CompressOptions o)
+    {
+        var goal = PresetGoal.Of(o.Preset);
+        double cap = Math.Min(goal.CapKbps * plan.SizeShare, plan.SourceVideoKbps > 0 ? plan.SourceVideoKbps * 0.9 : double.MaxValue);
+        if (o.MaxKbps > 0) cap = Math.Min(cap, o.MaxKbps * 0.97);
+        return goal with { CapKbps = (int)cap };
+    }
+
     /// <param name="startAt">The quality setting that fitted a similar video: starting there usually takes one trial instead of three.</param>
     public async Task<(Trial Best, List<Trial> All)> TestAsync(CompressPlan plan, CompressOptions o, ProgressHandler? progress, CancellationToken ct, double? startAt = null)
     {
@@ -99,8 +109,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
                 trials.Add(await TryAsync(plan, new(0, o.CustomKbps), o, dir, reference, ct));
                 return (trials[0], trials);
             }
-            var goal = PresetGoal.Of(o.Preset);
-            goal = goal with { CapKbps = (int)Math.Min(goal.CapKbps * plan.SizeShare, plan.SourceVideoKbps > 0 ? plan.SourceVideoKbps * 0.9 : double.MaxValue) };
+            var goal = Goal(plan, o);
             if (startAt is { } s) goal = goal with { StartQuality = Math.Clamp(s, QualitySearch.Lowest, QualitySearch.Highest) };
             while (QualitySearch.Next(goal, trials) is { } q)
             {
@@ -129,12 +138,19 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
         {
             progress?.Invoke("Checking its size", 20);
             var file = Path.Join(dir, "size.mkv");
-            await RunAsync(CompressArgs.Samples(plan, encoder, CompressArgs.Pieces(plan.Duration), other.Setting, encoder.UsesCard(o.Encoder), o.Speed, file), plan, "check the size", dir, ct);
-            var length = (await ProbeAsync(file, ct)).DurationSeconds;
-            if (length <= 0) return other;
-            var own = other with { VideoKbps = new FileInfo(file).Length / 125.0 / length };
-            report?.ToolOutput(plan.Info.Path, string.Create(CultureInfo.InvariantCulture, $"Own size at {own.Setting}: {own.VideoKbps:0} kb/s (the tested video: {other.VideoKbps:0} kb/s)"));
-            return own;
+            var own = other;
+            for (int round = 1; ; round++)
+            {
+                await RunAsync(CompressArgs.Samples(plan, encoder, CompressArgs.Pieces(plan.Duration), own.Setting, encoder.UsesCard(o.Encoder), o.Speed, file), plan, "check the size", dir, ct);
+                var length = (await ProbeAsync(file, ct)).DurationSeconds;
+                if (length <= 0) return other;
+                own = own with { VideoKbps = new FileInfo(file).Length / 125.0 / length };
+                report?.ToolOutput(plan.Info.Path, string.Create(CultureInfo.InvariantCulture, $"Own size at {own.Setting}: {own.VideoKbps:0} kb/s (the tested video: {other.VideoKbps:0} kb/s)"));
+                // The other video kept under the limit with this quality; this one may not.
+                if (o.MaxKbps <= 0 || own.VideoKbps <= o.MaxKbps * 1.02 || round == 4 || own.Setting.Quality >= QualitySearch.Highest) return own;
+                double quality = Math.Min(QualitySearch.Highest, Math.Round(own.Setting.Quality + Math.Max(0.2, Math.Log(own.VideoKbps / (o.MaxKbps * 0.97)) / 0.13), 1));
+                own = own with { Setting = new(quality), Score = own.Score - (quality - own.Setting.Quality) * 0.5 };
+            }
         }
         finally { DeleteDir(dir); }
     }
@@ -248,7 +264,7 @@ public sealed class Compressor(ToolSet tools, EncoderInfo encoder, RunReport? re
             var temp = WorkFiles.Partial(work, plan.OutputPath);
             bool card = encoder.UsesCard(o.Encoder);
             progress?.Invoke("Compressing", 0);
-            var mark = CompressMark.Text(await CompressMark.FfmpegNameAsync(tools, ct), o.Preset, card ? $"{o.Speed} {CompressArgs.CardEffort(o.Speed, encoder.BestTune).Level}" : "processor");
+            var mark = CompressMark.Text(await CompressMark.FfmpegNameAsync(tools, ct), o.Preset, card ? $"{o.Speed} {CompressArgs.CardEffort(o.Speed, encoder.BestTune).Level}" : "processor", o.Preset == CompressPreset.Custom ? 0 : o.MaxKbps);
             var args = CompressArgs.Full(plan, s, encoder, card, temp, o.Speed, mark);
             report?.Command(path, ProcessRunner.Show(Ffmpeg, args));
             var reader = new Runner.FfmpegProgressReader(plan.Duration, estimate);

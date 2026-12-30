@@ -135,7 +135,7 @@ public sealed partial class CompressViewModel : ObservableObject
     {
         if (!on || _o.Preset == p) return;
         _o.Preset = p;
-        foreach (var n in new[] { nameof(IsSmall), nameof(IsMedium), nameof(IsHigh), nameof(IsUltra), nameof(IsCustom) }) OnPropertyChanged(n);
+        foreach (var n in new[] { nameof(IsSmall), nameof(IsMedium), nameof(IsHigh), nameof(IsUltra), nameof(IsCustom), nameof(CanLimit) }) OnPropertyChanged(n);
         SettingsChanged();
     }
 
@@ -177,6 +177,39 @@ public sealed partial class CompressViewModel : ObservableObject
         set { if (_o.TestFirstOnly == value) return; _o.TestFirstOnly = value; OnPropertyChanged(); OnPropertyChanged(nameof(TestEvery)); SettingsChanged(); }
     }
     public bool TestEvery { get => !TestFirstOnly; set => TestFirstOnly = !value; }
+
+    private static readonly int[] Limits = [0, 2000, 2500, 3000, 3500];
+    private bool _ownLimit;
+
+    public IReadOnlyList<string> LimitNames { get; } = [.. Limits.Select(l => l == 0 ? "Automatic" : $"{l:N0} kb/s"), "My own number"];
+
+    /// <summary>The place in <see cref="LimitNames"/>; the last one shows a box to type in.</summary>
+    public int LimitIndex
+    {
+        get => _ownLimit || Array.IndexOf(Limits, _o.MaxKbps) < 0 ? Limits.Length : Array.IndexOf(Limits, _o.MaxKbps);
+        set
+        {
+            if (value < 0 || value == LimitIndex) return;
+            _ownLimit = value == Limits.Length;
+            SetLimit(_ownLimit ? _o.MaxKbps > 0 ? _o.MaxKbps : 3000 : Limits[value]);
+        }
+    }
+    public bool IsOwnLimit => LimitIndex == Limits.Length;
+    /// <summary>Custom is a bitrate already.</summary>
+    public bool CanLimit => !IsCustom;
+    public decimal? OwnLimit
+    {
+        get => _o.MaxKbps;
+        set { _ownLimit = true; SetLimit((int)Math.Clamp(value ?? 3000, 300, 40000)); }
+    }
+
+    private void SetLimit(int kbps)
+    {
+        bool changed = _o.MaxKbps != kbps;
+        _o.MaxKbps = kbps;
+        foreach (var n in new[] { nameof(LimitIndex), nameof(IsOwnLimit), nameof(OwnLimit) }) OnPropertyChanged(n);
+        if (changed) SettingsChanged();
+    }
 
     private static readonly CompressSpeed[] Speeds = [CompressSpeed.Fast, CompressSpeed.Medium, CompressSpeed.Slow];
 
@@ -226,7 +259,7 @@ public sealed partial class CompressViewModel : ObservableObject
     }
 
     private CompressPreset PresetOf(CompressRow r) => r.Suggested ?? _o.Preset;
-    private string Key(CompressRow r) => $"{PresetOf(r)}/{(PresetOf(r) == CompressPreset.Custom ? _o.CustomKbps : 0)}/{_encoder?.UsesCard(_o.Encoder)}";
+    private string Key(CompressRow r) => $"{PresetOf(r)}/{(PresetOf(r) == CompressPreset.Custom ? _o.CustomKbps : _o.MaxKbps)}/{_encoder?.UsesCard(_o.Encoder)}";
 
     /// <summary>The settings for one video: the picked ones, with its own preset when it has one.</summary>
     private static CompressOptions For(CompressRow r, CompressOptions o)
@@ -287,7 +320,7 @@ public sealed partial class CompressViewModel : ObservableObject
         {
             r.After = "about " + Format.Size(p.EstimateSize(t.VideoKbps));
             r.Quality = r.TrialShared ? $"about {t.Score:0}/100" : $"{t.Score:0}/100";
-            r.QualityDetail = r.TrialShared ? "from the first video's test" : $"about {t.Lost:0.#}% lost · {t.VideoKbps:N0} kb/s";
+            r.QualityDetail = r.TrialShared ? "from the first video's test" : $"about {t.Lost:0.#}% lost · {t.VideoKbps:N0} kb/s{(Limited(r, t) ? " (limit)" : "")}";
             if (!TooSmallToHelp(p, t)) return;
             // The tested video's bitrate says little about this one's size: that's checked before it's skipped.
             if (r.TrialShared && t.Setting.Kbps == null && !r.Sized) { r.After = "Checked first"; return; }
@@ -301,6 +334,9 @@ public sealed partial class CompressViewModel : ObservableObject
             r.QualityDetail = "";
         }
     }
+
+    /// <summary>The picked limit kept it below what the preset aims for.</summary>
+    private bool Limited(CompressRow r, Trial t) => _o.MaxKbps > 0 && t.Setting.Kbps == null && PresetGoal.Of(PresetOf(r)) is var goal && t.Score < goal.Score - goal.Slack && t.VideoKbps > _o.MaxKbps * 0.85;
 
     private static bool TooSmallToHelp(CompressPlan p, Trial t) => p.EstimateSize(t.VideoKbps) > p.Info.Size * 0.88;
 
@@ -413,7 +449,7 @@ public sealed partial class CompressViewModel : ObservableObject
                 foreach (var w in fresh.Where(w => !gone.Contains(w)).OrderBy(w => w.Path, NaturalOrder.Cmp))
                 {
                     var r = new CompressRow(w.Path) { Suggested = w.Preset };
-                    if (w.Trial is { Believable: true }) r.Trial = r.Measured[Key(r)] = w.Trial;
+                    if (w.Trial is { Believable: true } && (_o.MaxKbps == 0 || w.Trial.VideoKbps <= _o.MaxKbps)) r.Trial = r.Measured[Key(r)] = w.Trial;
                     rows.Add(r);
                     Rows.Add(r);
                 }
@@ -567,7 +603,7 @@ public sealed partial class CompressViewModel : ObservableObject
         var c = await ReadyAsync(ct: ct);
         Begin(r, "Working out a bitrate");
         var o = _o.Clone();
-        o.Preset = CompressPreset.Medium;
+        (o.Preset, o.MaxKbps) = (CompressPreset.Medium, 0);
         var (best, _) = await c.TestAsync(r.Plan!, o, Progress(r), ct);
         ShowPlan(r);
         CustomKbps = (int)Math.Round(best.VideoKbps / 50) * 50;
@@ -650,7 +686,7 @@ public sealed partial class CompressViewModel : ObservableObject
             var o = _o.Clone();
             o.LooseSubtitles = _main.PlexCheck.LooseSubtitles != ReelPrep.Core.Subtitles.LooseSubtitles.Leave;
             var folder = Path.GetDirectoryName(rows[0].Path)!;
-            using var report = new RunReport("Compress", folder, $"Preset: {o.Preset}{(o.Preset == CompressPreset.Custom ? $" {o.CustomKbps} kb/s" : "")}{Environment.NewLine}Speed: {o.Speed}{Environment.NewLine}Originals: {(o.KeepOriginals ? "kept until deleted" : "deleted once the new file is in place")}", DateTime.Now);
+            using var report = new RunReport("Compress", folder, $"Preset: {o.Preset}{(o.Preset == CompressPreset.Custom ? $" {o.CustomKbps} kb/s" : o.MaxKbps > 0 ? $", at most {o.MaxKbps} kb/s" : "")}{Environment.NewLine}Speed: {o.Speed}{Environment.NewLine}Originals: {(o.KeepOriginals ? "kept until deleted" : "deleted once the new file is in place")}", DateTime.Now);
             var c = await ReadyAsync(report, ct);
             int ok = 0, failed = 0, skipped = 0, waiting = 0;
             long saved = 0;
@@ -671,14 +707,21 @@ public sealed partial class CompressViewModel : ObservableObject
                     {
                         var t = await TestRowAsync(c, r, ct, batch);
                         setting = t.Setting;
-                        if (r.TrialShared && !r.Sized && TooSmallToHelp(r.Plan!, t))
+                        if (r.TrialShared && !r.Sized && (o.MaxKbps > 0 || TooSmallToHelp(r.Plan!, t)))
                         {
                             Begin(r, "Checking its size");
                             t = r.Trial = await c.SizeAsync(r.Plan!, t, own, Progress(r, batch), ct);
                             r.Sized = true;
+                            setting = t.Setting;
                             ShowPlan(r);
                         }
                         if (TooSmallToHelp(r.Plan!, t)) { r.Status = "Skipped: already small, compressing it saves little"; skipped++; continue; }
+                    }
+                    else if (own.MaxKbps > 0 && own.Preset != CompressPreset.Custom)
+                    {
+                        // Without a test the usual setting could go over the limit.
+                        Begin(r, "Checking its size");
+                        setting = (await c.SizeAsync(r.Plan!, new Trial(setting, 0, PresetGoal.Of(own.Preset).Score, 0), own, Progress(r, batch), ct)).Setting;
                     }
                 }
                 catch (Exception ex) when (Expected(ex)) { r.State = "err"; r.Status = ex.Message; failed++; continue; }

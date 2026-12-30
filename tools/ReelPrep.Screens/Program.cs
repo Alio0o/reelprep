@@ -29,6 +29,11 @@ internal static class Program
             vm.Compress.SpeedIndex = i;
             Save(window, outDir, "21-compress-speed-" + (i + 1));
         }
+        vm.Compress.LimitIndex = vm.Compress.LimitNames.Count - 1;
+        Save(window, outDir, "21-compress-own-limit");
+        vm.Compress.LimitIndex = 3;
+        Save(window, outDir, "21-compress-limit");
+        vm.Compress.LimitIndex = 0;
         vm.Compress.UseCard = false;
         Save(window, outDir, "21-compress-processor");
         vm.Compress.UseCard = true;

@@ -27,6 +27,8 @@ The start screen has a box per feature: **Plex Direct Play** for library folders
     picture by picture (VMAF, a measure of how people see quality, from 0 to 100). It searches for the smallest setting
     that keeps the quality, and shows the score, how much is lost, and the size to expect before anything is converted.
   - Presets **Small**, **Medium**, **High** and **Ultra** aim for a score; **Custom** takes a bitrate, and can suggest one.
+  - **Bitrate limit**: the most a preset may use, for example 3,000 kb/s. For old, grainy series, where the last points of
+    score cost a lot of bitrate. Clean videos stay below it anyway.
   - **Compare 30 sec** makes a clip and shows original and compressed on either side of a line you move.
   - **Speed** (NVIDIA cards): Fast (p4), Medium (p5, about 2% smaller, nearly twice as long) or Slow (p7, about 5% smaller, a little over twice as long). Same quality. A film is always converted in one piece.
   - **Checks every new file against the original** before replacing it: every moment of picture and sound over the whole

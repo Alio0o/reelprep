@@ -322,6 +322,67 @@ public class CompressRunTests(MediaFixture media)
         Assert.Equal(first with { Setting = new(0, 2000) }, await c.SizeAsync(quiet, first with { Setting = new(0, 2000) }, o, null, default));
     }
 
+    /// <summary>Grain costs a lot of bitrate: a limit keeps such a video small, and leaves a clean one as it was.</summary>
+    [Fact]
+    public async Task A_bitrate_limit_holds_for_grain_and_leaves_clean_videos_alone()
+    {
+        Assert.True(media.Missing == null, "Needs " + media.Missing);
+        var dir = Directory.CreateDirectory(Path.Join(media.Copy(), "limit")).FullName;
+        async Task<CompressPlan> Film(Compressor c, string name, string noise)
+        {
+            var file = Path.Join(dir, name);
+            var r = await Core.Tools.ProcessRunner.RunAsync(media.Tools.PathOf(Core.Tools.ToolId.Ffmpeg),
+                ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=20" + noise, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", file]);
+            Assert.True(r.Ok, r.Errors);
+            return CompressPlan.Make(await c.ProbeAsync(file, default), new CompressOptions());
+        }
+        var c = new Compressor(media.Tools, await EncoderCheck.DetectAsync(media.Tools, default));
+        var (grainy, clean) = (await Film(c, "grainy.mkv", ",noise=alls=12:allf=t"), await Film(c, "clean.mkv", ""));
+        var free = new CompressOptions();
+        var (wild, _) = await c.TestAsync(grainy, free, null, default);
+        var (calm, _) = await c.TestAsync(clean, free, null, default);
+        int limit = (int)(wild.VideoKbps * 0.7);
+        Assert.True(calm.VideoKbps < limit * 0.9, $"grainy {wild.VideoKbps:0}, clean {calm.VideoKbps:0} kb/s");
+
+        var o = new CompressOptions { MaxKbps = limit };
+        var (held, _) = await c.TestAsync(grainy, o, null, default);
+        Assert.InRange(held.VideoKbps, limit * 0.8, limit * 1.03);
+        Assert.True(held.Score < wild.Score);
+        var (same, _) = await c.TestAsync(clean, o, null, default);
+        Assert.Equal((calm.Setting, calm.VideoKbps), (same.Setting, same.VideoKbps));
+
+        // A setting taken over from another video, or used without a test, is brought under it too.
+        var sized = await c.SizeAsync(grainy, wild, o, null, default);
+        Assert.InRange(sized.VideoKbps, limit * 0.8, limit * 1.03);
+        Assert.Equal(calm.Setting, (await c.SizeAsync(clean, calm, o, null, default)).Setting);
+    }
+
+    /// <summary>The numbers measured on a grainy episode: two trials around the limit are enough, and the result keeps to it.</summary>
+    [Fact]
+    public void Two_trials_around_the_limit_are_enough()
+    {
+        var goal = new PresetGoal(95, 2910, 30.5);
+        List<Trial> trials = [new(new(30.5), 2591, 93.99, 85.45), new(new(29.6), 3021, 94.58, 86.88)];
+        Assert.Null(QualitySearch.Next(goal, trials));
+        var best = QualitySearch.Best(goal, trials);
+        Assert.InRange(best.Setting.Quality, 29.8, 29.9); // measured: 2937 kb/s and 94.45 at 29.9
+        Assert.InRange(best.VideoKbps, 2840, 2910);
+        Assert.InRange(best.Score, 94.35, 94.5);
+    }
+
+    [Fact]
+    public void The_limit_only_ever_lowers()
+    {
+        var info = new MediaInfo { Path = @"X:\a.mkv", Size = 4_000_000_000, DurationSeconds = 3600, Tracks = [new Track { Id = 0, TypeIndex = 0, Type = TrackType.Video, Codec = "h264", Width = 1920, Height = 1080, BitRate = 8_000_000 }] };
+        var plan = CompressPlan.Make(info, new CompressOptions());
+        int Cap(CompressPreset p, int max) => Compressor.Goal(plan, new CompressOptions { Preset = p, MaxKbps = max }).CapKbps;
+        Assert.Equal(4000, Cap(CompressPreset.Medium, 0));
+        Assert.Equal(2910, Cap(CompressPreset.Medium, 3000));
+        Assert.Equal(4000, Cap(CompressPreset.Medium, 9000));
+        Assert.Equal(2200, Cap(CompressPreset.Small, 3000));
+        Assert.Equal(3000, new CompressOptions { MaxKbps = 3000 }.Clone().MaxKbps);
+    }
+
     [Fact]
     public async Task Stopping_leaves_nothing_behind()
     {

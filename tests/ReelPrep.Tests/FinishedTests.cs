@@ -100,6 +100,7 @@ public sealed class FinishedTests : IDisposable
 
     [Theory]
     [InlineData("ReelPrep (Lavf63.16.100: Medium, Fast p4)", "Medium, Fast p4")]
+    [InlineData("ReelPrep (Lavf63.16.100: Medium, Fast p4, max 3000 kbps)", "Medium, Fast p4, max 3000 kbps")]
     [InlineData("ReelPrep (ffmpeg: High, processor)", "High, processor")]
     [InlineData("ReelPrep 1.6.0 (compressed: Medium, Fast p4)", "Medium, Fast p4")]
     [InlineData("Lavf63.16.100", null)]
